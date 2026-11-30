@@ -169,12 +169,13 @@ server <- function(input, output, session) {
     allowed_db_choices = allowed_db_choices
   )
  
-  taxonomy_search_available <- reactive({
+  taxonomy_search_row <- reactive({
     reg <- normalize_registry_df(db_registry())
-    if (length(input$db) != 1L || is.na(input$db) || !nzchar(input$db) || input$db %in% c("nr", "nt")) return(FALSE)
+    if (length(input$db) != 1L || is.na(input$db) || !nzchar(input$db) || input$db %in% c("nr", "nt")) return(NULL)
     row <- reg[reg$name == input$db & reg$backend == tolower(input$aligner %||% "BLAST"), , drop = FALSE]
-    nrow(row) == 1L && isTRUE(row$has_taxonomy[1])
+    if (nrow(row) == 1L && isTRUE(row$has_taxonomy[1L])) as.list(row[1L, ]) else NULL
   })
+  taxonomy_search_available <- reactive(!is.null(taxonomy_search_row()))
   output$taxonomy_search_available <- reactive(taxonomy_search_available())
   outputOptions(output, "taxonomy_search_available", suspendWhenHidden = FALSE)
   output$taxonomy_search_status <- renderUI({
@@ -192,7 +193,9 @@ server <- function(input, output, session) {
   restore_taxonomy_search <- function(params) {
     filter <- params$taxonomy_filter
     updateSelectInput(session, "taxonomy_search_mode", selected = filter$mode %||% "none")
-    updateTextInput(session, "taxonomy_search_ids", value = paste(filter$ids %||% character(), collapse = ", "))
+    ids <- if (is.null(filter) || identical(filter$mode, "none")) character() else
+      localignr_taxonomy_filter(filter$mode, filter$ids)$ids
+    session$sendCustomMessage("localignr-taxonomy-restore", list(ids = as.list(ids)))
   }
 
   # Search strategy import is applied asynchronously after dynamic UI updates.
@@ -353,14 +356,47 @@ server <- function(input, output, session) {
       meta
     })
   })
-  taxonomy_lookup <- eventReactive(input$taxonomy_lookup_run, {
+  # Search only the selected alignment database's taxonomy snapshot.
+  taxonomy_picker_status <- reactiveVal("")
+  output$taxonomy_picker_status <- renderText(taxonomy_picker_status())
+  observeEvent(taxonomy_search_row(), {
+    session$sendCustomMessage("localignr-taxonomy-reset", list())
+    taxonomy_picker_status("")
+  }, ignoreNULL = FALSE)
+  observeEvent(input$taxonomy_picker_query, {
+    request <- input$taxonomy_picker_query
+    query <- trimws(request$query %||% "")
+    choices <- list()
+    status <- ""
+    if (nzchar(query) && (grepl("^[0-9]+$", query) || nchar(query) >= 3L)) {
+      tryCatch({
+        row <- taxonomy_search_row()
+        if (is.null(row)) stop("Select a taxonomy-aware local database.")
+        if (identical(input$taxonomy_search_mode %||% "none", "none")) return(NULL)
+        index <- taxonomy_index_for(row)
+        found <- localignr_taxonomy_find(query, index, limit = 50L)
+        choices <- localignr_taxonomy_picker_options(found, query = query)
+        status <- if (!length(choices)) "No matching taxa." else
+          if (length(choices) == 50L) "Showing up to 50 matches; refine your search if needed." else ""
+      }, error = function(e) { status <<- conditionMessage(e) })
+    }
+    taxonomy_picker_status(status)
+    session$sendCustomMessage("localignr-taxonomy-results", list(
+      token = request$token, choices = choices
+    ))
+  }, ignoreInit = TRUE)
+  # Restore readable labels for saved numeric IDs, but never silently drop an
+  # unknown ID or change the saved filter when switching databases.
+  observe({
+    ids <- input$taxonomy_search_ids %||% character()
+    row <- taxonomy_search_row()
+    if (!length(ids) || is.null(row) || identical(input$taxonomy_search_mode %||% "none", "none")) return()
     tryCatch({
-      index <- taxonomy_index_for(selected_annotation_db())
-      if (is.null(index)) stop("Select a taxonomy-aware local database.")
-      localignr_taxonomy_find(input$taxonomy_lookup_query %||% "", index)
-    }, error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
+      index <- taxonomy_index_for(row)
+      labels <- localignr_taxonomy_picker_labels(ids, index)
+      session$sendCustomMessage("localignr-taxonomy-labels", list(choices = labels))
+    }, error = function(e) taxonomy_picker_status(conditionMessage(e)))
   })
-  output$taxonomy_lookup_results <- renderTable(taxonomy_lookup(), rownames = FALSE)
   output$taxonomy_annotation_status <- renderText({
     req(xml_current())
     row <- result_db()

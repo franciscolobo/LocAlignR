@@ -32,7 +32,7 @@ localignr_taxonomy_index <- function(directory) {
   })
   nodes$name <- names$name[match(nodes$id, names$id)]
   nodes$parent_index <- match(nodes$parent, nodes$id)
-  list(nodes = nodes, merged = merged)
+  list(nodes = nodes, merged = merged, search_names = tolower(nodes$name))
 }
 
 localignr_taxonomy_lineages <- function(ids, index) {
@@ -76,9 +76,11 @@ localignr_taxonomy_find <- function(query, index, limit = 50L) {
     resolved <- localignr_taxonomy_lineages(query, index)$taxon_id
     return(n[which(n$id == resolved), c('id','name','rank'), drop = FALSE])
   }
-  hits <- which(grepl(tolower(query), tolower(n$name), fixed = TRUE))
+  lower_names <- if (is.null(index$search_names)) tolower(n$name) else index$search_names
+  hits <- which(grepl(tolower(query), lower_names, fixed = TRUE))
   # Exact names precede partial matches; ambiguous names remain separate.
-  hits <- hits[order(tolower(n$name[hits]) != tolower(query), n$name[hits])]
+  hits <- hits[order(lower_names[hits] != tolower(query),
+                     !startsWith(lower_names[hits], tolower(query)), n$name[hits])]
   n[head(hits, limit), c('id','name','rank'), drop = FALSE]
 }
 
@@ -95,4 +97,29 @@ localignr_taxonomy_annotate <- function(hits, meta, mapping, index) {
   }
   if (is.null(index)) return(out)
   cbind(out, localignr_taxonomy_lineages(ids, index))
+}
+
+# Selectize stores the TaxID; the human-readable label is presentation only.
+localignr_taxonomy_picker_options <- function(rows, query = "") {
+  lapply(seq_len(nrow(rows)), function(i) {
+    id <- as.character(rows$id[i])
+    label <- sprintf("%s (%s; TaxID %s)", rows$name[i], rows$rank[i], id)
+    if (grepl("^[0-9]+$", query) && !identical(query, id))
+      label <- paste0(label, " [formerly ", query, "]")
+    list(value = id, label = label)
+  })
+}
+
+localignr_taxonomy_picker_labels <- function(ids, index) {
+  ids <- as.character(ids)
+  resolved <- localignr_taxonomy_lineages(ids, index)
+  pos <- match(resolved$taxon_id, index$nodes$id)
+  lapply(seq_along(ids), function(i) {
+    label <- if (is.na(pos[i])) sprintf("TaxID %s (unresolved)", ids[i]) else {
+      node <- index$nodes[pos[i], , drop = FALSE]
+      if (identical(ids[i], node$id)) sprintf("%s (%s; TaxID %s)", node$name, node$rank, ids[i]) else
+        sprintf("%s (%s; TaxID %s, merged into %s)", node$name, node$rank, ids[i], node$id)
+    }
+    list(value = ids[i], label = label)
+  })
 }

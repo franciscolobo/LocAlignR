@@ -29,3 +29,20 @@ test_that("subject metadata joins preserve row count, order and exact identifier
   expect_equal(out$taxid, c("2", NA, "9606", "2"))
   expect_equal(localignr_join_subject_meta(hits, empty_subject_meta()), hits)
 })
+
+test_that("taxonomy picker stores IDs, supports merged IDs and retains unresolved selections", {
+  idx <- list(nodes = data.frame(id = c("1", "9606", "10090"), parent = c("1", "1", "1"),
+    parent_index = c(1L, 1L, 1L), rank = c("no rank", "species", "species"),
+    name = c("root", "Homo sapiens", "Mus musculus")),
+    merged = data.frame(old = "999", new = "9606"))
+  found <- localignr_taxonomy_find("homo", idx)
+  expect_equal(localignr_taxonomy_picker_options(found)[[1]]$value, "9606")
+  merged <- localignr_taxonomy_picker_options(localignr_taxonomy_find("999", idx), "999")
+  expect_equal(merged[[1]]$value, "9606")
+  expect_match(merged[[1]]$label, "formerly 999")
+  restored <- localignr_taxonomy_picker_labels(c("9606", "999", "42"), idx)
+  expect_equal(vapply(restored, `[[`, "", "value"), c("9606", "999", "42"))
+  expect_match(restored[[2]]$label, "merged into 9606")
+  expect_match(restored[[3]]$label, "unresolved")
+  expect_equal(localignr_taxonomy_filter("include", c("9606", "10090"))$ids, c("9606", "10090"))
+})

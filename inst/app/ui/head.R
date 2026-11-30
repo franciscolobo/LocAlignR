@@ -2,6 +2,7 @@
 
 localign_head <- function() {
   tags$head(
+    tags$script(src = "taxonomy-picker.js"),
     tags$link(rel = "stylesheet", type = "text/css", href = "style.css"),
     tags$style(HTML("
       .busy, #busy, .busy-indicator, .lds-ellipsis, .three-dots, .dot-typing,
