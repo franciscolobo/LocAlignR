@@ -55,9 +55,7 @@ localignr_curated_install <- function(manifest, root, registry, archive = NULL,
   on.exit({unlink(stage,recursive=TRUE); if(published && !registered) unlink(destination,recursive=TRUE)},add=TRUE)
   if (is.null(archive)) {
     archive <- file.path(stage,f$filename)
-    old <- options(timeout=max(1200,getOption("timeout",60))); on.exit(options(old),add=TRUE)
-    message("Downloading ",f$url)
-    require_ok(utils::download.file(f$url,archive,mode="wb",method="libcurl")==0L,"Archive download failed")
+    localignr_download_https(f$url, archive, timeout = 1200)
   } else archive <- normalizePath(archive,winslash="/",mustWork=TRUE)
   require_ok(identical(localignr_taxonomy_sha256(archive),tolower(f$sha256)),"Archive SHA256 mismatch")
   members <- utils::untar(archive,list=TRUE,tar="internal")

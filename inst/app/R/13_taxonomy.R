@@ -16,6 +16,50 @@ localignr_taxonomy_sha256 <- function(path) {
   digest::digest(file = path, algo = 'sha256', serialize = FALSE)
 }
 
+# Download over verified HTTPS, using the OS curl on macOS/Windows when available.
+# Callers still verify the expected archive checksum before extraction.
+localignr_download_https <- function(url, dest, timeout = 1200, quiet = FALSE) {
+  if (length(url) != 1L || is.na(url) || !startsWith(url, "https://"))
+    stop("Expected an HTTPS download URL", call. = FALSE)
+  if (file.exists(dest)) stop("Download destination already exists: ", dest)
+  partial <- tempfile(".download-", tmpdir = dirname(dest))
+  on.exit(unlink(partial), add = TRUE)
+  os <- Sys.info()[["sysname"]]
+  native <- if (identical(os, "Darwin")) "/usr/bin/curl" else if (identical(os, "Windows")) {
+    file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "curl.exe")
+  } else ""
+  errors <- character()
+  if (!quiet) message("Downloading ", url)
+  if (nzchar(native) && file.exists(native)) {
+    if (!quiet) message("Using system curl: ", native)
+    result <- tryCatch(processx::run(native, c(
+      "-q", "--fail", "--location", "--silent", "--show-error",
+      "--proto", "=https", "--proto-redir", "=https",
+      "--connect-timeout", "30", "--max-time", as.character(timeout),
+      "--output", partial, "--", url
+    ), timeout = timeout + 30, error_on_status = FALSE), error = identity)
+    if (!inherits(result, "error") && result$status == 0L &&
+        file.exists(partial) && isTRUE(file.info(partial)$size > 0)) {
+      if (!file.rename(partial, dest)) stop("Cannot publish download: ", dest)
+      return(invisible(dest))
+    }
+    errors <- c(errors, if (inherits(result, "error")) conditionMessage(result) else result$stderr)
+    unlink(partial)
+    if (!quiet) message("System curl failed; trying R/libcurl")
+  }
+  old <- options(timeout = max(timeout, getOption("timeout", 60)))
+  on.exit(options(old), add = TRUE)
+  result <- tryCatch(utils::download.file(url, partial, mode = "wb",
+                                         method = "libcurl", quiet = quiet), error = identity)
+  if (inherits(result, "error") || !isTRUE(result == 0L) ||
+      !file.exists(partial) || !isTRUE(file.info(partial)$size > 0)) {
+    errors <- c(errors, if (inherits(result, "error")) conditionMessage(result) else "R/libcurl download failed")
+    stop("HTTPS download failed: ", url, "\n", paste(errors, collapse = "\n"), call. = FALSE)
+  }
+  if (!file.rename(partial, dest)) stop("Cannot publish download: ", dest)
+  invisible(dest)
+}
+
 # A snapshot is valid only if every expected resource matches its recorded hash.
 localignr_taxonomy_validate <- function(directory) {
   tryCatch({
@@ -48,12 +92,9 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
   archives <- list()
   for (s in specs) {
     archive <- file.path(stage, basename(s$url))
-    message('Downloading ', s$url)
-    status <- utils::download.file(s$url, archive, mode = 'wb', method = 'libcurl')
-    if (!identical(as.integer(status), 0L)) stop('Taxonomy download failed: ', s$url)
+    localignr_download_https(s$url, archive, timeout = 1200)
     checksum_path <- paste0(archive, '.md5')
-    status <- utils::download.file(paste0(s$url, '.md5'), checksum_path, mode = 'wb', method = 'libcurl', quiet = TRUE)
-    if (!identical(as.integer(status), 0L)) stop('Cannot download upstream checksum: ', s$url)
+    localignr_download_https(paste0(s$url, '.md5'), checksum_path, timeout = 120, quiet = TRUE)
     line <- trimws(readLines(checksum_path, warn = FALSE)[1L])
     expected_md5 <- sub('^([a-fA-F0-9]{32}).*$', '\\1', line)
     if (!grepl('^[a-fA-F0-9]{32}$', expected_md5) || !identical(tolower(expected_md5), unname(tools::md5sum(archive)))) {
