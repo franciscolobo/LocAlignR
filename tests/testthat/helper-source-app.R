@@ -78,6 +78,7 @@ for (.f in c(
   "14_taxonomy_build.R",
   "15_taxonomy_search.R",
   "16_taxonomy_annotation.R",
+  "17_taxonomy_summary.R",
   "90_diagnostics.R",
   "91_databases.R"
 )) {

@@ -34,6 +34,7 @@ source("R/13_taxonomy.R")
 source("R/14_taxonomy_build.R")
 source("R/15_taxonomy_search.R")
 source("R/16_taxonomy_annotation.R")
+source("R/17_taxonomy_summary.R")
 
 source("R/90_diagnostics.R", local = TRUE)
 source("R/91_databases.R", local = TRUE)
@@ -637,6 +638,150 @@ server <- function(input, output, session) {
                                 taxonomy_columns = input$taxonomy_result_columns %||% character())
   })
  
+  # ---- Exploratory taxonomy summaries (never mutate parsedresults()) ----
+  taxonomy_summary_rows <- reactive({
+    req(xml_current())
+    rows <- localignr_taxonomy_summary_rows(parsedresults(), subject_meta(), xml_current())
+    validate(need("taxon_id" %in% names(rows), "No taxonomy annotations available for these results."))
+    validate(need(nrow(rows) > 0L, "No returned alignments."))
+    rows
+  })
+  output$taxonomy_summary_status <- renderUI({
+    rows <- taxonomy_summary_rows()
+    known <- !is.na(rows$taxon_id) & nzchar(rows$taxon_id)
+    tags$p(sprintf("Resolved taxonomy: %d of %d HSPs. Distinct-taxa counts exclude unresolved TaxIDs.",
+                   sum(known), nrow(rows)))
+  })
+  output$taxonomy_summary_query_ui <- renderUI({
+    rows <- taxonomy_summary_rows()
+    queries <- rows[!duplicated(rows$query_iteration), c("query_iteration", "query_ID"), drop = FALSE]
+    labels <- paste0("Query ", queries$query_iteration, ": ", queries$query_ID)
+    selectInput("taxonomy_summary_query", "Query (only queries with returned HSPs)",
+                choices = c("All queries" = "all", stats::setNames(as.character(queries$query_iteration), labels)))
+  })
+  taxonomy_scoped_rows <- reactive({
+    rows <- taxonomy_summary_rows()
+    choice <- input$taxonomy_summary_query %||% "all"
+    if (identical(choice, "all")) return(rows)
+    rows[as.character(rows$query_iteration) == choice, , drop = FALSE]
+  })
+  taxonomy_rank_summary <- reactive({
+    localignr_taxonomy_rank_summary(taxonomy_scoped_rows(), input$taxonomy_summary_rank %||% "class",
+                                    taxonomy_tree_paths(), taxonomy_index_for(result_db()),
+                                    input$taxonomy_summary_unit %||% "subjects")
+  })
+  output$taxonomy_summary_table <- renderDT({
+    out <- taxonomy_rank_summary()
+    out$percent <- round(out$percent, 2)
+    DT::datatable(out[c("group", "label", "count", "percent")], rownames = FALSE, escape = TRUE,
+                  colnames = c("TaxID", "Taxon", "Count", "%"), selection = "none")
+  })
+  output$taxonomy_summary_plot <- renderPlot({
+    out <- taxonomy_rank_summary()
+    validate(need(nrow(out) > 0L, "No countable taxa for this selection."))
+    top <- input$taxonomy_summary_top %||% 15L
+    req(is.finite(top))
+    top <- max(1L, min(25L, as.integer(top)))
+    out <- head(out, top)
+    labels <- abbreviate(paste0(out$label, ifelse(out$group == "", "", paste0(" [", out$group, "]"))),
+                         minlength = 34, strict = TRUE)
+    old <- graphics::par(mar = c(4, 13, 2, 1)); on.exit(graphics::par(old))
+    graphics::barplot(rev(out$count), names.arg = rev(labels), horiz = TRUE, las = 1,
+                      col = "steelblue", border = NA, xlab = "Count", cex.names = 0.75)
+  })
+  taxonomy_tree_paths <- reactive({
+    rows <- taxonomy_summary_rows()
+    index <- taxonomy_index_for(result_db())
+    req(!is.null(index))
+    localignr_taxonomy_paths(rows$taxon_id, index)
+  })
+  output$taxonomy_tree_node_ui <- renderUI({
+    paths <- taxonomy_tree_paths()
+    index <- taxonomy_index_for(result_db())
+    ids <- unique(c("1", unlist(paths, use.names = FALSE)))
+    n <- index$nodes[match(ids, index$nodes$id), , drop = FALSE]
+    labels <- paste0(n$name, " [", n$rank, "; ", ids, "]")
+    selectizeInput("taxonomy_tree_node", "Ancestral node", choices = stats::setNames(ids, labels),
+                   selected = "1", options = list(maxOptions = 100))
+  })
+  taxonomy_tree_summary <- reactive({
+    index <- taxonomy_index_for(result_db())
+    req(!is.null(index))
+    localignr_taxonomy_children_summary(taxonomy_scoped_rows(), taxonomy_tree_paths(),
+      input$taxonomy_tree_node %||% "1", index, input$taxonomy_summary_unit %||% "subjects")
+  })
+  output$taxonomy_tree_plot <- renderPlot({
+    out <- taxonomy_tree_summary()
+    validate(need(nrow(out) > 0L, "No countable hits below this node."))
+    index <- taxonomy_index_for(result_db())
+    node <- input$taxonomy_tree_node %||% "1"
+    parent <- index$nodes$name[match(node, index$nodes$id)]
+    shown <- head(out, 12L)
+    y <- rev(seq_len(nrow(shown)))
+    old <- graphics::par(mar = c(1, 1, 3, 1)); on.exit(graphics::par(old))
+    graphics::plot.new()
+    graphics::plot.window(xlim = c(0, 1), ylim = c(0, max(y) + 1))
+    graphics::title(main = paste0("Immediate children (", nrow(shown), " of ", nrow(out), ")"))
+    graphics::text(0.02, mean(y), labels = abbreviate(paste0(parent, " [", node, "]"), 22), adj = 0, cex = 0.8)
+    graphics::segments(0.28, mean(y), 0.38, mean(y), col = "gray50")
+    graphics::segments(0.38, min(y), 0.38, max(y), col = "gray50")
+    graphics::segments(0.38, y, 0.48, y, col = "gray50")
+    graphics::points(rep(0.48, length(y)), y, pch = 19, col = "steelblue")
+    graphics::text(0.50, y, labels = paste0(abbreviate(shown$name, 27), " (", shown$count, ")"), adj = 0, cex = 0.8)
+  })
+  output$taxonomy_tree_table <- renderDT({
+    out <- taxonomy_tree_summary()
+    DT::datatable(out[c("node", "name", "rank", "count")], rownames = FALSE, escape = TRUE,
+                  colnames = c("TaxID / category", "Child taxon", "Rank", "Count"), selection = "none")
+  })
+  output$taxonomy_subset_group_ui <- renderUI({
+    rows <- taxonomy_scoped_rows()
+    req(nrow(rows) > 0L)
+    keys <- unique(localignr_taxonomy_group(rows, input$taxonomy_summary_rank %||% "class",
+      taxonomy_tree_paths(), taxonomy_index_for(result_db())))
+    labels <- localignr_taxonomy_group_labels(keys, taxonomy_index_for(result_db()))
+    labels <- paste0(labels, ifelse(keys == "", "", paste0(" [", keys, "]")))
+    ord <- order(labels); keys <- keys[ord]; labels <- labels[ord]
+    selectInput("taxonomy_subset_group", "Rank group", choices = c("All groups" = "all",
+      stats::setNames(paste0("group:", keys), labels)))
+  })
+  taxonomy_subset_rows <- reactive({
+    rows <- taxonomy_scoped_rows()
+    choice <- input$taxonomy_subset_group %||% "all"
+    if (identical(choice, "all")) return(rows)
+    keys <- localignr_taxonomy_group(rows, input$taxonomy_summary_rank %||% "class",
+      taxonomy_tree_paths(), taxonomy_index_for(result_db()))
+    rows[paste0("group:", keys) == choice, , drop = FALSE]
+  })
+  output$taxonomy_subset_table <- renderDT({
+    rows <- taxonomy_subset_rows()
+    cols <- intersect(c("xml_row", "query_iteration", "query_ID", "hit_ID", "bitscore", "eval", "taxon_id", "taxon_name",
+                        paste0("taxon_", input$taxonomy_summary_rank %||% "class")), names(rows))
+    DT::datatable(rows[cols], rownames = FALSE, escape = TRUE, selection = "single", filter = "top")
+  })
+  output$taxonomy_subset_alignment <- renderText({
+    rows <- taxonomy_subset_rows()
+    sel <- input$taxonomy_subset_table_rows_selected
+    req(length(sel) == 1L, sel >= 1L, sel <= nrow(rows))
+    render_alignment_for_row(xml_doc = xml_current(), row_index = rows$xml_row[sel], width = 40)
+  })
+  output$download_taxonomy_summary <- downloadHandler(
+    filename = function() "taxonomy_rank_summary.tsv",
+    content = function(file) {
+      out <- taxonomy_rank_summary()
+      out$rank <- rep(input$taxonomy_summary_rank %||% "class", nrow(out))
+      out$counting_unit <- rep(input$taxonomy_summary_unit %||% "subjects", nrow(out))
+      out$query_scope <- rep(if (identical(input$taxonomy_summary_query %||% "all", "all")) "All queries" else
+        paste0("Query ", input$taxonomy_summary_query, ": ", paste(unique(taxonomy_scoped_rows()$query_ID), collapse = "; ")), nrow(out))
+      out$database <- rep(result_db()$name, nrow(out))
+      out$taxonomy_snapshot <- rep(result_db()$taxonomy_snapshot, nrow(out))
+      utils::write.table(out, file, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
+    })
+  output$download_taxonomy_subset <- downloadHandler(
+    filename = function() "taxonomy_matching_hsps.tsv",
+    content = function(file) utils::write.table(taxonomy_subset_rows(), file, sep = "\t",
+                                               quote = TRUE, row.names = FALSE, na = ""))
+
   # ---- Clicked row summary ----
   output$clicked <- renderTable({
     sel <- input$alignmentResults_rows_selected
