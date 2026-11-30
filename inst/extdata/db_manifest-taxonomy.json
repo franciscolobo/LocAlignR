@@ -2,8 +2,8 @@
   "schema_version": "1.1",
   "source": {
     "provider": "zenodo",
-    "record_doi": "10.5281/zenodo.24613001",
-    "record_version": "v1"
+    "record_doi": "10.5281/zenodo.24686474",
+    "record_version": "v3"
   },
   "databases": [
     {
@@ -18,8 +18,8 @@
         {
           "kind": "archive",
           "filename": "uniprot_sprot_11_27_2026.tar.gz",
-          "url": "https://zenodo.org/records/24613001/files/uniprot_sprot_11_27_2026.tar.gz",
-          "sha256": "6fa86b81d92cce474fbb4eb8fd476eb75390fc0b9567631f48fc52f467412b83"
+          "url": "https://zenodo.org/records/24686474/files/uniprot_sprot_11_27_2026.tar.gz",
+          "sha256": "fcba461fbd642873b41193b88bc9519e59af2dfbb24ce526d1d0f8cbb6de0813"
         }
       ],
       "post_download": {

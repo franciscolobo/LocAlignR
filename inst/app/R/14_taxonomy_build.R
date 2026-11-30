@@ -34,7 +34,7 @@ localignr_taxonomy_read_map <- function(path) {
   x
 }
 
-localignr_taxonomy_resolve_ids <- function(taxids, taxonomy_dir) {
+localignr_taxonomy_resolve_ids <- function(taxids, taxonomy_dir, strict = TRUE) {
   # Use the same NCBI snapshot that will be supplied to the indexer.
   read_merged <- function(name) {
     path <- file.path(taxonomy_dir, name)
@@ -64,7 +64,22 @@ localignr_taxonomy_resolve_ids <- function(taxids, taxonomy_dir) {
     nodes <- trimws(sub("\\|.*$", "", lines))
     pending <- pending[!pending %in% nodes]
   }
-  if (length(pending)) stop("Unknown or deleted TaxID(s): ", paste(head(pending, 10L), collapse = ", "))
+  if (length(pending)) {
+    if (strict) {
+        stop(
+            "Unknown or deleted TaxID(s): ",
+            paste(head(pending, 10L), collapse = ", ")
+        )
+    }
+
+    warning(
+        "Unresolved TaxID(s): ",
+        paste(head(pending, 10L), collapse = ", "),
+        call. = FALSE
+    )
+
+    resolved[resolved %in% pending] <- NA_character_
+}
   resolved[match(taxids, unique_ids)]
 }
 
