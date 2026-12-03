@@ -38,6 +38,7 @@ source("R/14_taxonomy_build.R")
 source("R/15_taxonomy_search.R")
 source("R/16_taxonomy_annotation.R")
 source("R/17_taxonomy_summary.R")
+source("R/22_taxonomy_treemap.R")
 
 source("R/90_diagnostics.R", local = TRUE)
 source("R/91_databases.R", local = TRUE)
@@ -337,6 +338,8 @@ server <- function(input, output, session) {
   
   # Bind annotation context to the result, not the live database selector.
   result_db <- reactiveVal(NULL)
+  # NULL filter is known unfiltered only when provenance is recorded.
+  result_search_scope <- reactiveVal(NULL)
   metadata_cache <- new.env(parent = emptyenv())
   taxonomy_cache <- new.env(parent = emptyenv())
   session$onSessionEnded(function() localignr_taxonomy_db_close(taxonomy_cache$index))
@@ -541,6 +544,7 @@ server <- function(input, output, session) {
     last <- last_run_signature()
     
     if (!is.null(last) && !identical(sig, last)) {
+      result_search_scope(NULL)
       xml_current(NULL)
       logf("[RUN] Cleared stale alignment results after input change")
     }
@@ -636,6 +640,7 @@ server <- function(input, output, session) {
 #      cat("[debug] 12. CACHE HIT -- returning cached result\n")
       xml <- get(key, envir = .cache, inherits = FALSE)
       result_db(selected_annotation_db())
+      result_search_scope(list(filter=filter))
       xml_current(xml)
       last_run_signature(current_run_signature())
       save_current_preferences(params)
@@ -664,6 +669,7 @@ server <- function(input, output, session) {
     assign(key, xml, envir = .cache)
 
     result_db(selected_annotation_db())
+    result_search_scope(list(filter=filter))
     xml_current(xml)
     last_run_signature(current_run_signature())
     save_current_preferences(params)
@@ -741,6 +747,7 @@ server <- function(input, output, session) {
     
     xml <- XML::xmlParse(input$blast_xml$datapath, useInternalNodes = TRUE)
     result_db(if (isTRUE(input$xml_use_selected_db)) selected_annotation_db() else NULL)
+    result_search_scope(NULL)
     last_run_signature(NULL)
     xml_current(xml)
   })
@@ -806,6 +813,103 @@ server <- function(input, output, session) {
     if (identical(choice, "all")) return(rows)
     rows[as.character(rows$query_iteration) == choice, , drop = FALSE]
   })
+  # Treemap database context follows completed results, otherwise the live selection.
+  treemap_db_row <- reactive({
+    if (!is.null(xml_current())) result_db() else selected_annotation_db()
+  })
+  treemap_db_data <- reactive({
+    row <- treemap_db_row()
+    validate(need(!is.null(row) && isTRUE(row$has_taxonomy), "Select a taxonomy-aware local database."))
+    tryCatch({
+      comp <- localignr_composition_connect(row$taxonomy_map_path, row$taxonomy_dir)
+      on.exit(localignr_taxonomy_db_close(comp), add=TRUE)
+      list(nodes=localignr_composition_get(comp), metadata=comp$metadata, name=row$name)
+    }, error=function(e) validate(need(FALSE, conditionMessage(e))))
+  })
+  treemap_comparison_data <- reactive({
+    d <- treemap_db_data()
+    scope <- if (!is.null(xml_current())) result_search_scope() else NULL
+    filtered <- !is.null(scope) && !is.null(scope$filter)
+    use_eligible <- filtered && identical(input$taxonomy_treemap_baseline %||% "eligible", "eligible")
+    if (use_eligible) d$nodes <- localignr_treemap_eligible(d$nodes, scope$filter)
+    d$eligible <- use_eligible
+    d$filtered <- filtered
+    d$unknown <- !is.null(xml_current()) && is.null(scope)
+    d$filter <- if(filtered) scope$filter else NULL
+    d
+  })
+  treemap_db_paths <- reactive(localignr_treemap_paths(treemap_comparison_data()$nodes))
+  treemap_hit_data <- reactive({
+    rows <- localignr_taxonomy_units(taxonomy_scoped_rows(), "subjects")
+    ids <- as.character(rows$taxon_id)
+    ids <- ids[!is.na(ids) & nzchar(ids)]
+    validate(need(length(ids)>0L, "No taxonomically resolved alignment hits."))
+    list(nodes=localignr_composition_counts(ids,taxonomy_index_for(result_db())),
+      mapped=length(ids), unresolved=nrow(rows)-length(ids))
+  })
+  treemap_hit_paths <- reactive(localignr_treemap_paths(treemap_hit_data()$nodes))
+  output$taxonomy_treemap_hit_status <- renderText({
+    h <- treemap_hit_data()
+    sprintf("%s unique mapped hits; %s unresolved hits excluded.",
+      format(h$mapped,big.mark=","),format(h$unresolved,big.mark=","))
+  })
+  output$taxonomy_treemap_status <- renderUI({
+    d <- treemap_comparison_data()
+    fmt <- function(x) format(x,big.mark=",",scientific=FALSE,trim=TRUE)
+    tags$div(
+      tags$p(sprintf("%s: %s mapped of %s total sequences; %s unresolved excluded from tiles.",
+        d$name, fmt(d$metadata$mapped_sequences), fmt(d$metadata$total_sequences), fmt(d$metadata$unresolved_sequences))),
+      tags$p(if(d$eligible) sprintf("Eligible mapped baseline: %s sequences (%s TaxIDs: %s).",
+        fmt(sum(d$nodes$direct_sequence_count)), d$filter$mode, paste(d$filter$ids,collapse=", "))
+        else if(d$unknown) "Full database baseline: imported XML has unknown search-filter provenance."
+        else if(d$filtered) "Full database baseline selected; search was taxonomy-filtered."
+        else "Full database baseline; no recorded taxonomy filter."))
+  })
+  treemap_parent_choices <- reactive({
+    n <- treemap_db_data()$nodes
+    stats::setNames(n$taxid, sprintf("%s (%s; TaxID %s)",n$name,n$rank,n$taxid))
+  })
+  treemap_select_parent <- function(id) {
+    choices <- treemap_parent_choices()
+    updateSelectizeInput(session,"taxonomy_treemap_parent",choices=choices,
+      selected=if(id %in% choices) id else "1",server=TRUE)
+  }
+  observeEvent({
+    req(identical(input$main_tabs,"Taxonomy"))
+    treemap_parent_choices()
+  }, {
+    treemap_select_parent(isolate(input$taxonomy_treemap_parent %||% "1"))
+  })
+  observeEvent(input$taxonomy_treemap_reset, treemap_select_parent("1"))
+  treemap_tiles <- function(d,paths) {
+    metric <- input$taxonomy_treemap_metric %||% "sequences"
+    localignr_treemap_layout(localignr_treemap_groups(d$nodes,
+      localignr_treemap_units(d$nodes,metric), input$taxonomy_treemap_parent %||% "1",
+      input$taxonomy_treemap_outer %||% "class", input$taxonomy_treemap_inner %||% "none", paths))
+  }
+  treemap_db_tiles <- reactive(treemap_tiles(treemap_comparison_data(),treemap_db_paths()))
+  treemap_hit_tiles <- reactive(treemap_tiles(treemap_hit_data(),treemap_hit_paths()))
+  output$taxonomy_treemap_db <- renderPlot(localignr_treemap_plot(treemap_db_tiles()))
+  output$taxonomy_treemap_hits <- renderPlot(localignr_treemap_plot(treemap_hit_tiles()))
+  treemap_detail <- function(tiles, point) {
+    t <- localignr_treemap_at(tiles,point)
+    if(is.null(t)) return("Hover over a tile to inspect it.")
+    sprintf("%s%s | TaxID %s | %s units (%.2f%% of displayed units)",t$outer_name,
+      if(nzchar(t$inner_name)) paste0(" / ",t$inner_name) else "",
+      if(nzchar(t$inner)) t$inner else if(nzchar(t$outer)) t$outer else "unassigned",
+      format(t$count,big.mark=","),100*t$count/sum(tiles$count))
+  }
+  output$taxonomy_treemap_db_detail <- renderText(treemap_detail(treemap_db_tiles(),input$taxonomy_treemap_db_hover))
+  output$taxonomy_treemap_hits_detail <- renderText(treemap_detail(treemap_hit_tiles(),input$taxonomy_treemap_hits_hover))
+  treemap_zoom <- function(tiles, point) {
+    t <- localignr_treemap_at(tiles,point)
+    if(is.null(t)) return()
+    id <- if(nzchar(t$inner)) t$inner else t$outer
+    if(nzchar(id) && id %in% treemap_db_data()$nodes$taxid)
+      treemap_select_parent(id)
+  }
+  observeEvent(input$taxonomy_treemap_db_click,treemap_zoom(treemap_db_tiles(),input$taxonomy_treemap_db_click))
+  observeEvent(input$taxonomy_treemap_hits_click,treemap_zoom(treemap_hit_tiles(),input$taxonomy_treemap_hits_click))
   taxonomy_rank_summary <- reactive({
     localignr_taxonomy_rank_summary(taxonomy_scoped_rows(), input$taxonomy_summary_rank %||% "class",
                                     taxonomy_tree_paths(), taxonomy_index_for(result_db()),
