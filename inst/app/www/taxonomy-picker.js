@@ -35,7 +35,7 @@ window.localignrTaxonomyPicker = function (picker) {
     (message.choices || []).forEach(put);
     picker.refreshOptions(picker.isFocused && !!picker.$control_input.val());
   });
-  Shiny.addCustomMessageHandler('localignr-taxonomy-reset', function () {
+  Shiny.addCustomMessageHandler('localignr-taxonomy-reset', function (message) {
     ++token;
     clearTimeout(timer);
     prune();
