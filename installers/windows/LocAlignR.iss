@@ -27,7 +27,6 @@ UninstallLogging=yes
 CloseApplications=no
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: curated; Description: "Download taxonomy-aware Swiss-Prot and format for BLAST and DIAMOND"; Flags: unchecked
 [Files]
 Source: "provision_taxonomy.R"; Flags: dontcopy
 Source: "check_install.R"; Flags: dontcopy
@@ -141,18 +140,13 @@ end;
 procedure InitializeWizard();
 begin
   DBPage := CreateInputDirPage(wpSelectTasks, 'Database location',
-    'Choose a folder for curated databases',
-    'Databases are stored separately and are preserved when LocAlignR is uninstalled.', False, '');
+    'Choose a folder for the required taxonomy-aware Swiss-Prot database',
+    'Swiss-Prot is installed automatically for both BLAST and DIAMOND. Existing custom databases are preserved.', False, '');
   DBPage.Add('');
   DBPage.Values[0] := ExpandConstant('{localappdata}\{#AppFolder}-databases');
   ProgressPage := CreateOutputMarqueeProgressPage('Installing LocAlignR',
     'The progress bar indicates activity. The latest command output is shown below.');
   DownloadPage := CreateDownloadPage('Downloading files', 'Please wait while the requested files are downloaded.', nil);
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  Result := (PageID = DBPage.ID) and not WizardIsTaskSelected('curated');
 end;
 
 procedure Fetch(const URL, Name, Hash: String);
@@ -320,8 +314,8 @@ begin
     InstallEngines();
     SetStage('Creating the LocAlignR launcher...');
     SaveLauncher();
-    { A requested database installation must succeed; do not silently retain legacy databases. }
-    if WizardIsTaskSelected('curated') then InstallDatabases();
+    { Required: replace curated registry entries and validate both taxonomy indexes. }
+    InstallDatabases();
     Prepared := True;
   except
     Result := GetExceptionMessage;
