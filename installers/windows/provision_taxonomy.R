@@ -13,6 +13,31 @@ local({
   for (f in c("19_taxonomy_duckdb.R", "20_taxonomy_composition.R",
               "13_taxonomy.R", "14_taxonomy_build.R", "18_curated_taxonomy.R"))
     sys.source(file.path(root, "app", "R", f), envir = environment())
+  # Installer-scoped retry for Windows Schannel revocation-service failures.
+  # Keep normal TLS validation; never use --insecure or --ssl-no-revoke.
+  strict_download <- localignr_download_https
+  localignr_download_https <- function(url, dest, timeout = 1200, quiet = FALSE) {
+    tryCatch(strict_download(url, dest, timeout = timeout, quiet = quiet),
+      error = function(e) {
+        if (.Platform$OS.type != "windows" ||
+            !grepl("CRYPT_E_NO_REVOCATION_CHECK|0x80092012", conditionMessage(e), ignore.case = TRUE)) stop(e)
+        stopifnot(length(url) == 1L, startsWith(url, "https://"), !file.exists(dest))
+        native <- file.path(Sys.getenv("SystemRoot", "C:/Windows"), "System32", "curl.exe")
+        stopifnot(file.exists(native))
+        partial <- tempfile(".download-", tmpdir = dirname(dest))
+        on.exit(unlink(partial), add = TRUE)
+        message("Retrying with Schannel revocation best effort (certificate and hostname validation retained): ", url)
+        result <- processx::run(native, c("-q", "--fail", "--location", "--silent", "--show-error",
+          "--ssl-revoke-best-effort", "--proto", "=https", "--proto-redir", "=https",
+          "--connect-timeout", "30", "--max-time", as.character(timeout),
+          "--output", partial, "--", url), timeout = (timeout + 30) * 1000,
+          error_on_status = FALSE)
+        if (result$status != 0L || !file.exists(partial) || !isTRUE(file.info(partial)$size > 0))
+          stop("Windows HTTPS retry failed: ", url, "\n", result$stderr, call. = FALSE)
+        if (!file.rename(partial, dest)) stop("Cannot publish download: ", dest)
+        invisible(dest)
+      })
+  }
   m <- jsonlite::read_json(manifest)
   matches <- Filter(function(d) identical(d$id, "uniprot_sprot"), m$databases)
   stopifnot(length(matches) == 1L)
