@@ -12,6 +12,16 @@ The runtime is dedicated to the application. The installer downloads official up
 
 The noarch package `r-localignr-windows` contains the R application but does not depend on Conda-managed BLAST or DIAMOND. Never install it alongside `r-localignr` in the same environment. Synchronize recipe versions with DESCRIPTION; increment the build number before replacing published content at the same version. Do not overwrite existing published archives.
 
+Before building, confirm the Windows dependencies resolve (the Windows variant targets R 4.4 and DuckDB 1.1.2, unlike the macOS variant):
+
+```bash
+conda create --dry-run --platform win-64 -n localignr-win-solve \
+  --override-channels --strict-channel-priority -c conda-forge -c bioconda \
+  -c franciscolobo 'r-base=4.4' 'r-duckdb=1.1.2' r-dbi
+```
+
+Stop if this fails. Build and test the Windows variant locally on Mac using the pinned versions before publication. The installed-package smoke test is mandatory; successful macOS testing does not establish Windows compatibility.
+
 From repository root on Mac:
 
 ```bash
@@ -23,4 +33,6 @@ PACKAGE_PATH=$(conda-build recipe-windows --output --override-channels \
 ls -lh "$PACKAGE_PATH"
 ```
 
-After successful validation, authenticate on Anaconda.org and upload the exact newly built archive with `anaconda upload --user franciscolobo "$PACKAGE_PATH"`. Do not use the standard recipe build script for this variant.
+The installer uses the installed package manifest and shared curated backend. Validate a clean Windows installation and an upgrade, including registry preservation and optional provisioning. DuckDB files should be generated locally rather than copied from a newer DuckDB release.
+
+After successful local validation, authenticate on Anaconda.org and upload the exact newly built archive with `anaconda upload --user franciscolobo "$PACKAGE_PATH"`. Do not use the standard recipe build script for this variant.

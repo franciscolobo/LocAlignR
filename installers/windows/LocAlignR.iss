@@ -2,7 +2,7 @@
 ; Production build. Set Development to 1 for isolated development testing.
 #define Development 0
 #define ForcePrivateConda 0
-#define AppVersion "0.2.1"
+#define AppVersion "0.3.0"
 #if ForcePrivateConda && !Development
   #error ForcePrivateConda is only for development builds.
 #endif
@@ -10,18 +10,12 @@
   #define AppTitle "LocAlignR (Upstream Download Test)"
   #define AppFolder "LocAlignR-upstream-test"
   #define AppIdentifier "LocAlignR-Windows-Upstream-Test"
-  #define OutputName "LocAlignR-0.2.1-Windows-x86_64-Setup-upstream-test"
+  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup-upstream-test"
 #else
   #define AppTitle "LocAlignR"
   #define AppFolder "LocAlignR"
   #define AppIdentifier "LocAlignR-Windows"
-  #define OutputName "LocAlignR-0.2.1-Windows-x86_64-Setup"
-#endif
-; Prefer the canonical manifest when these files are placed in installers/windows.
-#if FileExists(SourcePath + "..\macos\payload\db_manifest.json")
-  #define ManifestSource "..\macos\payload\db_manifest.json"
-#else
-  #define ManifestSource "db_manifest.json"
+  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup"
 #endif
 [Setup]
 AppId={#AppIdentifier}
@@ -46,11 +40,11 @@ UninstallLogging=yes
 CloseApplications=no
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: curated; Description: "Download curated protein databases and format for BLAST and DIAMOND"; Flags: unchecked
+Name: curated; Description: "Download taxonomy-aware Swiss-Prot and format for BLAST and DIAMOND"; Flags: unchecked
 [Files]
-Source: "{#ManifestSource}"; DestName: "db_manifest.json"; Flags: dontcopy
-Source: "manifest_registry.R"; Flags: dontcopy
+Source: "provision_taxonomy.R"; Flags: dontcopy
 Source: "check_install.R"; Flags: dontcopy
+Source: "install_duckdb.R"; Flags: dontcopy
 Source: "install_engines.R"; Flags: dontcopy
 Source: "launch.R"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
@@ -69,6 +63,8 @@ const
   BLASTSHA = 'ccde8788641e8f4137536aaadedfeac2f3599dbbc6166e701b5d89d19fa79038';
   DIAMONDURL = 'https://github.com/bbuchfink/diamond/releases/download/v2.2.8/diamond-windows.zip';
   DIAMONDSHA = '8035ece14562e13576da6e9583c74ab1aaff9d0c96086d93ab337e95cd288ce1';
+  DUCKURL = 'https://cran.r-project.org/bin/windows/contrib/4.5/duckdb_2.0.1.zip';
+  DUCKSHA = '01d190b3f61595b8ca6481a0f2dfd9c000d346b860a60cccebf3100771a6ee59';
 var
   CondaExe, EnvPrefix: String;
   DBPage: TInputDirWizardPage;
@@ -214,7 +210,7 @@ var A, Channels, Packages: String;
     Legacy: TFindRec;
 begin
   Channels := ' --override-channels --strict-channel-priority -c conda-forge -c bioconda -c franciscolobo';
-  Packages := ' r-localignr-windows={#AppVersion} r-jsonlite r-yaml r-openxlsx vc14_runtime ucrt';
+  Packages := ' r-localignr-windows={#AppVersion} r-base=4.5 r-dbi r-jsonlite r-yaml r-openxlsx vc14_runtime ucrt';
   if FindFirst(EnvPrefix + '\conda-meta\r-localignr-*.json', Legacy) then begin
     try
       repeat
@@ -224,6 +220,10 @@ begin
     finally
       FindClose(Legacy);
     end;
+  end;
+  if FindFirst(EnvPrefix + '\conda-meta\r-duckdb-*.json', Legacy) then begin
+    FindClose(Legacy);
+    RaiseException('Conda-managed DuckDB detected. Remove r-duckdb from the dedicated runtime or use a fresh installation directory.');
   end;
   if FindFirst(EnvPrefix + '\conda-meta\blast-*.json', Legacy) then begin
     FindClose(Legacy);
@@ -243,6 +243,28 @@ begin
   if not SaveStringToFile(ExpandConstant('{app}\runtime-owned.txt'),
     'LocAlignR runtime v1', False) then
     RaiseException('Cannot record runtime ownership.');
+end;
+
+procedure InstallDuckDB();
+var Helper, Marker, Archive: String;
+begin
+  Helper := ExpandConstant('{tmp}\install_duckdb.R');
+  Marker := ExpandConstant('{tmp}\duckdb-ready.txt');
+  Archive := ExpandConstant('{tmp}\duckdb_2.0.1.zip');
+  if FileExists(Marker) then
+    if not DeleteFile(Marker) then RaiseException('Cannot clear DuckDB validation marker');
+  SetStage('Checking for the pinned CRAN DuckDB binary...');
+  RunEnv('Rscript --vanilla ' + Q(Helper) + ' probe ' + Q(Marker));
+  if FileExists(Marker) then begin
+    Log('Reusing validated DuckDB 2.0.1.');
+    Exit;
+  end;
+  SetStage('Downloading checksum-pinned DuckDB 2.0.1 from CRAN...');
+  Fetch(DUCKURL, 'duckdb_2.0.1.zip', DUCKSHA);
+  SetStage('Installing DuckDB in the dedicated R library...');
+  RunEnv('Rscript --vanilla ' + Q(Helper) + ' install ' + Q(Archive));
+  { A fresh R process validates the installed DLL and SQL operations. }
+  RunEnv('Rscript --vanilla ' + Q(Helper) + ' validate');
 end;
 
 procedure InstallEngines();
@@ -284,57 +306,15 @@ begin
   if not SaveStringToFile(ExpandConstant('{app}\conda-path.txt'), CondaExe, False) then RaiseException('Cannot save Conda location');
 end;
 
-procedure InstallOneDatabase(const L: TArrayOfString; I: Integer);
-var Parent, Dest, Archive, Base, TarExe, Manifest, Helper: String;
+procedure InstallDatabases();
+var Parent: String;
 begin
   Parent := RemoveBackslashUnlessRoot(ExpandFileName(DBPage.Values[0]));
   if Pos(Lowercase(AddBackslash(ExpandConstant('{app}'))), Lowercase(AddBackslash(Parent))) = 1 then
     RaiseException('Choose a database directory outside the application installation folder.');
   if not ForceDirectories(Parent) then RaiseException('Cannot create database parent: ' + Parent);
-  { Versioned destination; never overwrite an existing directory. }
-  Dest := AddBackslash(Parent) + L[I] + '-' + L[I+2];
-  if DirExists(Dest) then RaiseException('Database directory already exists: ' + Dest + '. Choose another parent or inspect the existing database first.');
-  TarExe := ExpandConstant('{sys}\tar.exe');
-  if not FileExists(TarExe) then RaiseException('Windows tar.exe is required for database installation.');
-  SetStage('Downloading ' + L[I+1] + '...');
-  Fetch(L[I+4], L[I+3], L[I+5]);
-  Archive := ExpandConstant('{tmp}\') + L[I+3];
-  if not ForceDirectories(Dest) then RaiseException('Cannot create ' + Dest);
-  { Match the macOS extraction of the checksum-verified trusted archive. }
-  SetStage('Extracting ' + L[I+1] + ' sequences and metadata...');
-  RunChecked(TarExe, '-xzf ' + Q(Archive) + ' -C ' + Q(Dest), Dest);
-  if not FileExists(AddBackslash(Dest) + L[I+6]) or not FileExists(AddBackslash(Dest) + L[I+7]) then
-    RaiseException('Expected FASTA or metadata is missing');
-  Base := AddBackslash(Dest) + L[I+8];
-  SetStage('Formatting ' + L[I+1] + ' for BLAST...');
-  RunEnv('makeblastdb -in ' + Q(AddBackslash(Dest) + L[I+6]) + ' -dbtype prot -out ' + Q(Base) + ' -parse_seqids');
-  SetStage('Formatting ' + L[I+1] + ' for DIAMOND...');
-  RunEnv('diamond makedb --in ' + Q(AddBackslash(Dest) + L[I+6]) + ' --db ' + Q(Base));
-  SetStage('Validating both database indexes...');
-  RunEnv('blastdbcmd -db ' + Q(Base) + ' -info');
-  RunEnv('diamond dbinfo --db ' + Q(Base + '.dmnd'));
-  Manifest := ExpandConstant('{tmp}\db_manifest.json');
-  Helper := ExpandConstant('{tmp}\manifest_registry.R');
-  SetStage('Registering the database and metadata in LocAlignR...');
-  RunEnv('Rscript --vanilla ' + Q(Helper) + ' register ' + Q(Manifest) + ' ' + Q(L[I]) + ' ' + Q(Dest));
-  DeleteFile(Archive);
-  Log('Registered curated database: ' + Dest);
-end;
-
-procedure InstallDatabases();
-var L: TArrayOfString; I: Integer; Plan: String;
-begin
-  SetStage('Reading the curated database manifest...');
-  Plan := ExpandConstant('{tmp}\db-plan.txt');
-  RunEnv('Rscript --vanilla ' + Q(ExpandConstant('{tmp}\manifest_registry.R')) + ' plan ' + Q(ExpandConstant('{tmp}\db_manifest.json')) + ' ' + Q(Plan));
-  if not LoadStringsFromFile(Plan,L) then RaiseException('Cannot read database manifest plan');
-  if (GetArrayLength(L)=0) or ((GetArrayLength(L) mod 10)<>0) then RaiseException('Invalid database manifest plan');
-  I := 0;
-  while I < GetArrayLength(L) do begin
-    if WizardSilent or (MsgBox('Install ' + L[I+1] + ' (' + L[I+2] + ')?' + #13#10 + 'Includes sequences, metadata and both indexes.', mbConfirmation, MB_YESNO)=IDYES) then
-      InstallOneDatabase(L,I);
-    I := I + 10;
-  end;
+  SetStage('Provisioning taxonomy-aware Swiss-Prot (NCBI taxonomy, BLAST, DIAMOND and composition)...');
+  RunEnv('Rscript --vanilla ' + Q(ExpandConstant('{tmp}\provision_taxonomy.R')) + ' ' + Q(Parent));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -344,13 +324,14 @@ begin
   try
     if not ForceDirectories(ExpandConstant('{app}')) then RaiseException('Cannot create application directory');
     EnvPrefix := ExpandConstant('{app}\envs\localignr');
-    ExtractTemporaryFile('db_manifest.json');
-    ExtractTemporaryFile('manifest_registry.R');
+    ExtractTemporaryFile('provision_taxonomy.R');
     ExtractTemporaryFile('check_install.R');
+    ExtractTemporaryFile('install_duckdb.R');
     ExtractTemporaryFile('install_engines.R');
     SetStage('Checking for Conda or Miniforge...');
     EnsureConda();
     InstallEnvironment();
+    InstallDuckDB();
     InstallEngines();
     SetStage('Creating the LocAlignR launcher...');
     SaveLauncher();
@@ -359,7 +340,7 @@ begin
         InstallDatabases();
       except
         Log('Optional database installation failed: ' + GetExceptionMessage);
-        if not WizardSilent then MsgBox('LocAlignR is installed, but optional database setup did not complete.' + #13#10 + GetExceptionMessage + #13#10 + 'Any partial database files are retained for inspection.', mbInformation, MB_OK);
+        if not WizardSilent then MsgBox('LocAlignR is installed, but optional database setup did not complete.' + #13#10 + GetExceptionMessage + #13#10 + 'Existing registered databases are preserved. See the setup log for details.', mbInformation, MB_OK);
       end;
     end;
     Prepared := True;

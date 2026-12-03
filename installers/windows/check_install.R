@@ -10,3 +10,11 @@ for (tool in c('blastn','blastp','blastx','tblastn','tblastx','makeblastdb','bla
   cat(result$stdout,'\n')
 }
 stopifnot(requireNamespace('jsonlite',quietly=TRUE),requireNamespace('yaml',quietly=TRUE))
+
+# Require the pinned binary in this runtime, not a personal R library.
+stopifnot(packageVersion("duckdb", lib.loc = .Library) == package_version("2.0.1"))
+loadNamespace("duckdb", lib.loc = .Library)
+stopifnot(identical(normalizePath(getNamespaceInfo(asNamespace("duckdb"), "path"), winslash="/"),
+                    normalizePath(find.package("duckdb", lib.loc=.Library), winslash="/")))
+# Exercise installed taxonomy modules after checking upstream engines.
+source(system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE))

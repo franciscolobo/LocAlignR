@@ -33,9 +33,9 @@ Imports:
     promises,
     httpuv,
     rlang,
-    DBI,
-    duckdb
+    DBI
 Suggests:
     pkgload,
+    duckdb,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
