@@ -32,7 +32,7 @@ localignr_taxonomy_group <- function(rows, rank, paths, index) {
   ids <- as.character(rows$taxon_id)
   unique_ids <- unique(ids)
   node_ids <- unique(unlist(paths, use.names = FALSE))
-  node_ranks <- stats::setNames(index$nodes$rank[match(node_ids, index$nodes$id)], node_ids)
+  node_ranks <- stats::setNames(localignr_taxonomy_get_nodes(node_ids, index)$rank, node_ids)
   keys <- vapply(unique_ids, function(id) {
     if (is.na(id) || !nzchar(id)) return('')
     path <- paths[[id]]
@@ -47,7 +47,7 @@ localignr_taxonomy_group <- function(rows, rank, paths, index) {
 }
 
 localignr_taxonomy_group_labels <- function(keys, index) {
-  labels <- index$nodes$name[match(keys, index$nodes$id)]
+  labels <- localignr_taxonomy_get_nodes(keys, index)$name
   labels[!is.na(keys) & keys != '' & is.na(labels)] <- '(No scientific name)'
   labels[keys == ''] <- '(Unassigned at this rank)'
   labels
@@ -65,6 +65,7 @@ localignr_taxonomy_rank_summary <- function(rows, rank, paths, index, unit = 'su
 
 # Actual NCBI node IDs, not strings split from display lineages.
 localignr_taxonomy_paths <- function(ids, index) {
+  if (!is.null(index$con)) index <- localignr_taxonomy_db_subset(ids, index)
   n <- index$nodes
   ids <- unique(as.character(ids))
   ids <- ids[!is.na(ids) & nzchar(ids)]
@@ -96,9 +97,9 @@ localignr_taxonomy_children_summary <- function(rows, paths, node, index, unit =
   keys <- groups[match(ids, unique_ids)]
   counts <- table(keys)
   out <- data.frame(node = as.character(names(counts)), count = as.integer(counts), stringsAsFactors = FALSE)
-  idx <- match(out$node, index$nodes$id)
-  out$name <- index$nodes$name[idx]
-  out$rank <- index$nodes$rank[idx]
+  nodes <- localignr_taxonomy_get_nodes(out$node, index)
+  out$name <- nodes$name
+  out$rank <- nodes$rank
   out$name[out$node == 'direct'] <- '(Assigned directly to this node)'
   out$name[out$node == 'unresolved'] <- '(Unresolved taxonomy)'
   out[order(-out$count, out$name), , drop = FALSE]

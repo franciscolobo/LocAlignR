@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Standalone smoke test; no testthat, live NCBI data or registry changes needed.
-for (f in c('01_metadata.R', '16_taxonomy_annotation.R', '17_taxonomy_summary.R'))
+for (f in c('01_metadata.R', '19_taxonomy_duckdb.R', '16_taxonomy_annotation.R', '17_taxonomy_summary.R'))
   source(file.path('inst/app/R', f))
 n <- data.frame(id = c('1','40674','9606','10090','8782','9031'),
                 parent = c('1','1','40674','40674','1','8782'),

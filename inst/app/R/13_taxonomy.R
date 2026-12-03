@@ -81,7 +81,10 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
   candidates <- list.dirs(root, recursive = FALSE, full.names = TRUE)
   candidates <- sort(candidates[grepl('^ncbi-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{16}$', basename(candidates))], decreasing = TRUE)
   if (!refresh) for (p in candidates) {
-    if (localignr_taxonomy_validate(p)) return(p)
+    if (localignr_taxonomy_validate(p)) {
+      localignr_taxonomy_db_build(p)
+      return(p)
+    }
   }
   stage <- tempfile('.taxonomy-stage-', tmpdir = root)
   if (!dir.create(stage)) stop('Cannot create taxonomy staging directory')
@@ -121,7 +124,11 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
   jsonlite::write_json(list(provider = 'NCBI', downloaded_utc = timestamp, archives = archives, files = as.list(hashes)),
                        file.path(stage, 'manifest.json'), auto_unbox = TRUE, pretty = TRUE)
   if (!localignr_taxonomy_validate(stage)) stop('Staged taxonomy validation failed')
-  if (dir.exists(destination) && localignr_taxonomy_validate(destination)) return(destination)
+  if (dir.exists(destination) && localignr_taxonomy_validate(destination)) {
+    localignr_taxonomy_db_build(destination)
+    return(destination)
+  }
+  localignr_taxonomy_db_build(stage)
   if (!file.rename(stage, destination)) stop('Could not publish taxonomy snapshot')
   destination
 }

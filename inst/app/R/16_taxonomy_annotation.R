@@ -13,29 +13,14 @@ localignr_taxonomy_read_chunks <- function(path, parse) {
   do.call(rbind, chunks)
 }
 
-localignr_taxonomy_index <- function(directory) {
-  nodes <- localignr_taxonomy_read_chunks(file.path(directory, 'nodes.dmp'), function(x) {
-    p <- strsplit(x, '\t|\t', fixed = TRUE)
-    data.frame(id = vapply(p, `[`, '', 1L), parent = vapply(p, `[`, '', 2L),
-               rank = vapply(p, `[`, '', 3L), stringsAsFactors = FALSE)
-  })
-  names <- localignr_taxonomy_read_chunks(file.path(directory, 'names.dmp'), function(x) {
-    x <- x[endsWith(x, '\t|\tscientific name\t|')]
-    p <- strsplit(x, '\t|\t', fixed = TRUE)
-    data.frame(id = vapply(p, `[`, '', 1L), name = vapply(p, `[`, '', 2L), stringsAsFactors = FALSE)
-  })
-  merged <- localignr_taxonomy_read_chunks(file.path(directory, 'merged.dmp'), function(x) {
-    p <- strsplit(x, '\t|\t', fixed = TRUE)
-    # Strip the terminal delimiter independently (literal pipe).
-    data.frame(old = vapply(p, `[`, '', 1L),
-               new = trimws(sub('|', '', vapply(p, `[`, '', 2L), fixed = TRUE)), stringsAsFactors = FALSE)
-  })
-  nodes$name <- names$name[match(nodes$id, names$id)]
-  nodes$parent_index <- match(nodes$parent, nodes$id)
-  list(nodes = nodes, merged = merged, search_names = tolower(nodes$name))
-}
+# The application opens a read-only persistent database, never builds on startup.
+localignr_taxonomy_index <- function(directory) localignr_taxonomy_db_connect(directory)
 
 localignr_taxonomy_lineages <- function(ids, index) {
+  if (!is.null(index$con)) {
+    subset <- localignr_taxonomy_db_subset(ids, index)
+    return(localignr_taxonomy_lineages(subset$resolved, subset))
+  }
   ids <- as.character(ids)
   unique_ids <- unique(ids)
   n <- index$nodes
@@ -69,6 +54,7 @@ localignr_taxonomy_lineages <- function(ids, index) {
 }
 
 localignr_taxonomy_find <- function(query, index, limit = 50L) {
+  if (!is.null(index$con)) return(localignr_taxonomy_db_find(query, index, limit))
   query <- trimws(query)
   n <- index$nodes
   if (!nzchar(query)) return(n[FALSE, c('id','name','rank')])
@@ -113,10 +99,12 @@ localignr_taxonomy_picker_options <- function(rows, query = "") {
 localignr_taxonomy_picker_labels <- function(ids, index) {
   ids <- as.character(ids)
   resolved <- localignr_taxonomy_lineages(ids, index)
-  pos <- match(resolved$taxon_id, index$nodes$id)
+  nodes <- localignr_taxonomy_get_nodes(resolved$taxon_id, index)
+  pos <- match(resolved$taxon_id, nodes$id)
+  pos[is.na(resolved$taxon_id)] <- NA_integer_
   lapply(seq_along(ids), function(i) {
     label <- if (is.na(pos[i])) sprintf("TaxID %s (unresolved)", ids[i]) else {
-      node <- index$nodes[pos[i], , drop = FALSE]
+      node <- nodes[pos[i], , drop = FALSE]
       if (identical(ids[i], node$id)) sprintf("%s (%s; TaxID %s)", node$name, node$rank, ids[i]) else
         sprintf("%s (%s; TaxID %s, merged into %s)", node$name, node$rank, ids[i], node$id)
     }

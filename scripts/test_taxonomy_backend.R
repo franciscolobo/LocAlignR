@@ -6,7 +6,7 @@ main <- function() {
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE), add = TRUE)
   env <- new.env(parent = globalenv())
-  for (f in c("00_utils.R", "02_user_db_registry.R", "13_taxonomy.R",
+  for (f in c("00_utils.R", "02_user_db_registry.R", "19_taxonomy_duckdb.R", "13_taxonomy.R",
               "14_taxonomy_build.R", "07_makeseqdb.R", "15_taxonomy_search.R",
               "05_blast_run.R", "06_diamond_run.R", "08_aligner_dispatch.R")) {
     sys.source(file.path("inst/app/R", f), envir = env)

@@ -30,6 +30,7 @@ source("R/09_aligner_params.R")
 source("R/10_search_strategy.R")
 source("R/11_user_preferences.R")
 source("R/12_job_report.R")
+source("R/19_taxonomy_duckdb.R")
 source("R/13_taxonomy.R")
 source("R/14_taxonomy_build.R")
 source("R/15_taxonomy_search.R")
@@ -320,6 +321,7 @@ server <- function(input, output, session) {
   result_db <- reactiveVal(NULL)
   metadata_cache <- new.env(parent = emptyenv())
   taxonomy_cache <- new.env(parent = emptyenv())
+  session$onSessionEnded(function() localignr_taxonomy_db_close(taxonomy_cache$index))
   selected_annotation_db <- function() {
     reg <- normalize_registry_df(db_registry())
     if (length(input$db) != 1L || input$db %in% c("nr", "nt")) return(NULL)
@@ -331,8 +333,8 @@ server <- function(input, output, session) {
     directory <- row$taxonomy_dir
     if (length(directory) != 1L || is.na(directory) || !nzchar(directory)) stop("Missing taxonomy directory.")
     if (!identical(taxonomy_cache$directory, directory)) {
-      if (!localignr_taxonomy_validate(directory)) stop("Missing or invalid taxonomy snapshot.")
       index <- localignr_taxonomy_index(directory)
+      localignr_taxonomy_db_close(taxonomy_cache$index)
       taxonomy_cache$index <- index
       taxonomy_cache$directory <- directory
     }
@@ -735,7 +737,7 @@ server <- function(input, output, session) {
     paths <- taxonomy_tree_paths()
     index <- taxonomy_index_for(result_db())
     ids <- unique(c("1", unlist(paths, use.names = FALSE)))
-    n <- index$nodes[match(ids, index$nodes$id), , drop = FALSE]
+    n <- localignr_taxonomy_get_nodes(ids, index)
     labels <- paste0(n$name, " [", n$rank, "; ", ids, "]")
     selectizeInput("taxonomy_tree_node", "Ancestral node", choices = stats::setNames(ids, labels),
                    selected = "1", options = list(maxOptions = 100))
@@ -751,7 +753,7 @@ server <- function(input, output, session) {
     validate(need(nrow(out) > 0L, "No countable hits below this node."))
     index <- taxonomy_index_for(result_db())
     node <- input$taxonomy_tree_node %||% "1"
-    parent <- index$nodes$name[match(node, index$nodes$id)]
+    parent <- localignr_taxonomy_get_nodes(node, index)$name
     shown <- head(out, 12L)
     y <- rev(seq_len(nrow(shown)))
     old <- graphics::par(mar = c(1, 1, 3, 1)); on.exit(graphics::par(old))

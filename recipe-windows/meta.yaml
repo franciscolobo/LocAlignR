@@ -29,6 +29,8 @@ requirements:
     - r-yaml
     - r-processx
     - r-digest
+    - r-dbi
+    - r-duckdb
     - r-htmltools
     - r-htmlwidgets
     - r-openxlsx
@@ -52,6 +54,8 @@ requirements:
     - r-yaml
     - r-processx
     - r-digest
+    - r-dbi
+    - r-duckdb
     - r-htmltools
     - r-htmlwidgets
     - r-openxlsx
