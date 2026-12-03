@@ -1,16 +1,18 @@
 ; Compile with Inno Setup 6.3+ or 7. No PowerShell required.
 ; Production build. Set Development to 1 for isolated development testing.
-#define Development 0
+#ifndef Development
+  #define Development 0
+#endif
 #define ForcePrivateConda 0
 #define AppVersion "0.3.0"
 #if ForcePrivateConda && !Development
   #error ForcePrivateConda is only for development builds.
 #endif
 #if Development
-  #define AppTitle "LocAlignR (Upstream Download Test)"
-  #define AppFolder "LocAlignR-upstream-test"
-  #define AppIdentifier "LocAlignR-Windows-Upstream-Test"
-  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup-upstream-test"
+  #define AppTitle "LocAlignR (Local Channel Test)"
+  #define AppFolder "LocAlignR-local-channel-test"
+  #define AppIdentifier "LocAlignR-Windows-Local-Channel-Test"
+  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup-local-channel-test"
 #else
   #define AppTitle "LocAlignR"
   #define AppFolder "LocAlignR"
@@ -206,10 +208,26 @@ begin
 end;
 
 procedure InstallEnvironment();
-var A, Channels, Packages: String;
+var A, Channels, Packages, LocalChannel: String;
     Legacy: TFindRec;
 begin
   Channels := ' --override-channels --strict-channel-priority -c conda-forge -c bioconda -c franciscolobo';
+  LocalChannel := ExpandConstant('{param:LocalChannel|}');
+#if Development
+  if (LocalChannel = '') or (Pos('"', LocalChannel) <> 0) then
+    RaiseException('Supply /LocalChannel= followed by the absolute local channel directory.');
+  if not FileExists(AddBackslash(LocalChannel) + 'noarch\repodata.json') then
+    RaiseException('Local channel index not found: ' + LocalChannel);
+  if not FileExists(AddBackslash(LocalChannel) + 'noarch\r-localignr-windows-0.3.0-r45hc974322_0.tar.bz2') then
+    RaiseException('Validated Windows test package not found: ' + LocalChannel);
+  StringChangeEx(LocalChannel, '\', '/', True);
+  Channels := ' --override-channels --strict-channel-priority -c ' +
+    Q('file:///' + LocalChannel) + ' -c conda-forge -c bioconda -c franciscolobo';
+  Log('Using local development channel: ' + LocalChannel);
+#else
+  if LocalChannel <> '' then
+    RaiseException('LocalChannel is only supported by development installers.');
+#endif
   Packages := ' r-localignr-windows={#AppVersion} r-base=4.5 r-dbi r-jsonlite r-yaml r-openxlsx vc14_runtime ucrt';
   if FindFirst(EnvPrefix + '\conda-meta\r-localignr-*.json', Legacy) then begin
     try
