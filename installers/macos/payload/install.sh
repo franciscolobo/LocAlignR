@@ -38,11 +38,8 @@ MINIFORGE_PREFIX="$HOME/miniforge3" # install location
 MINIFORGE_SHA256_ARM64="d9eabd1868030589a1d74017b8723b01cf81b5fec1b9da8021b6fa44be7bbeae"
 MINIFORGE_SHA256_X86_64="6c09a3550bb65bdb6d3db6f6c2b890b987b57189f3b71c67a5af49943d2522e8"
 
-# Manifest path
-MANIFEST="$(cd "$(dirname "$0")" && pwd)/db_manifest.json"
-
 # Version
-APP_VERSION="0.2.1"
+APP_VERSION="0.3.0"
 
 # Helpers
 say() { print -r -- "$@"; }
@@ -167,34 +164,6 @@ verify_sha256() {
   [[ "$got" == "$exp" ]] || die "SHA256 mismatch for $fp"
 }
 
-manifest_list_tsv() {
-  "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-    mf <- commandArgs(TRUE)[1]
-    m <- jsonlite::read_json(mf, simplifyVector = FALSE)
-    if (is.null(m$databases) || length(m$databases) == 0) quit(status = 2)
-    for (d in m$databases) {
-      cat(d$id, d$display_name, sep = "\t")
-      cat("\n")
-    }
-  ' "$MANIFEST"
-}
-
-manifest_get_db_json() {
-  # args: db_id
-  "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-    id <- commandArgs(TRUE)[1]
-    mf <- commandArgs(TRUE)[2]
-    m <- jsonlite::read_json(mf, simplifyVector = FALSE)
-    if (is.null(m$databases) || length(m$databases) == 0) quit(status = 2)
-    hit <- NULL
-    for (d in m$databases) {
-      if (!is.null(d$id) && identical(d$id, id)) { hit <- d; break }
-    }
-    if (is.null(hit)) quit(status = 3)
-    cat(jsonlite::toJSON(hit, auto_unbox = TRUE, pretty = FALSE))
-  ' "$1" "$MANIFEST"
-}
-
 initialize_user_config_paths() {
   local resolved_dir
 
@@ -217,486 +186,6 @@ initialize_user_config_paths() {
   say "Database registry: $USER_DB_YML"
 }
 
-yaml_upsert_db() {
-  # Arguments:
-  #   1. Registry entry name
-  #   2. Formatted database path
-  #   3. Database type: prot or nucl
-  #   4. Backend: blast or diamond
-  #   5. Metadata TSV path, or an empty string
-  #   6. Display title
-  #   7. Source/provider
-  #   8. Database version
-
-  local nm="$1"
-  local pth="$2"
-  local tp="$3"
-  local backend="$4"
-  local metadata_path="${5:-}"
-  local title="${6:-$nm}"
-  local source="${7:-curated}"
-  local version="${8:-}"
-
-  mkdir -p "$USER_CFG_DIR"
-
-  "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-    suppressPackageStartupMessages(library(yaml))
-
-    args <- commandArgs(TRUE)
-
-    yml           <- args[[1]]
-    nm            <- args[[2]]
-    pth           <- args[[3]]
-    tp            <- args[[4]]
-    backend       <- args[[5]]
-    metadata_path <- args[[6]]
-    title         <- args[[7]]
-    source        <- args[[8]]
-    version       <- args[[9]]
-
-    x <- list()
-
-    if (file.exists(yml)) {
-      x <- tryCatch(
-        read_yaml(yml),
-        error = function(e) list()
-      )
-
-      if (is.null(x)) {
-        x <- list()
-      }
-    }
-
-    has_metadata <- (
-      nzchar(metadata_path) &&
-      file.exists(metadata_path)
-    )
-
-    x[[nm]] <- list(
-      name = nm,
-      path = pth,
-      type = tp,
-      backend = backend,
-      title = title,
-      source = source,
-      version = version,
-      metadata_path = if (has_metadata) metadata_path else NULL,
-      has_metadata = has_metadata
-    )
-
-    tmp <- paste0(yml, ".tmp")
-
-    write_yaml(x, tmp)
-
-    if (!file.rename(tmp, yml)) {
-      stop("Failed to replace registry file: ", yml)
-    }
-  ' \
-    "$USER_DB_YML" \
-    "$nm" \
-    "$pth" \
-    "$tp" \
-    "$backend" \
-    "$metadata_path" \
-    "$title" \
-    "$source" \
-    "$version"
-}
-
-download_format_and_register_db() {
-  # Arguments:
-  #   1. Database ID
-  #   2. Display name
-  #   3. Parent installation directory
-
-  local db_id="$1"
-  local display_name="$2"
-  local db_dir="$3"
-
-  say ""
-  say "Processing: $display_name"
-
-  local db_json
-  db_json="$(manifest_get_db_json "$db_id")" ||
-    die "Failed to read manifest entry: $db_id"
-
-  # --------------------------------------------------------------------------
-  # Read general database information
-  # --------------------------------------------------------------------------
-
-  local molecule
-  molecule="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-      if (is.null(d$molecule) || !nzchar(d$molecule)) {
-        quit(status = 2)
-      }
-      cat(d$molecule)
-    ' "$db_json"
-  )" || die "Missing molecule type for database: $db_id"
-
-  local db_version
-  db_version="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-      if (!is.null(d$version)) {
-        cat(d$version)
-      }
-    ' "$db_json"
-  )"
-
-  local db_source
-  db_source="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-      if (!is.null(d$source)) {
-        cat(d$source)
-      } else {
-        cat("curated")
-      }
-    ' "$db_json"
-  )"
-
-  # --------------------------------------------------------------------------
-  # Read downloadable files
-  # --------------------------------------------------------------------------
-
-  local file_tsv
-  file_tsv="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(
-        commandArgs(TRUE)[1],
-        simplifyVector = FALSE
-      )
-
-      if (is.null(d$files) || length(d$files) == 0) {
-        quit(status = 2)
-      }
-
-      for (f in d$files) {
-        kind <- if (is.null(f$kind)) "" else f$kind
-
-        cat(
-          kind,
-          f$filename,
-          f$url,
-          f$sha256,
-          sep = "\t"
-        )
-        cat("\n")
-      }
-    ' "$db_json"
-  )" || die "Could not read downloadable files for: $db_id"
-
-  [[ -n "$file_tsv" ]] ||
-    die "No downloadable files found for: $db_id"
-
-  # Each curated database gets its own directory.
-  local db_subdir="${db_dir%/}/${db_id}"
-  mkdir -p "$db_subdir"
-
-  # Download all declared files.
-  while IFS=$'\t' read -r kind fn url sha; do
-    [[ -n "$fn" && -n "$url" && -n "$sha" ]] ||
-      die "Malformed file entry for database: $db_id"
-
-    local out="${db_subdir}/${fn}"
-
-    download_file "$url" "$out" ||
-      die "Download failed: $url"
-
-    verify_sha256 "$out" "$sha"
-    say "  Verified SHA256: $fn"
-
-  done <<< "$file_tsv"
-
-  # --------------------------------------------------------------------------
-  # Read extraction instructions
-  # --------------------------------------------------------------------------
-
-  local extract_type
-  extract_type="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(
-        commandArgs(TRUE)[1],
-        simplifyVector = FALSE
-      )
-
-      x <- d$post_download$extract
-
-      if (is.null(x) || is.null(x$type)) {
-        cat("none")
-      } else {
-        cat(x$type)
-      }
-    ' "$db_json"
-  )"
-
-  local output_files
-  output_files="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(
-        commandArgs(TRUE)[1],
-        simplifyVector = FALSE
-      )
-
-      outputs <- d$post_download$extract$outputs
-
-      if (!is.null(outputs) && length(outputs) > 0) {
-        for (output in outputs) {
-          cat(output)
-          cat("\n")
-        }
-      }
-    ' "$db_json"
-  )"
-
-  # The current one-file-per-database design expects one downloaded archive.
-  local archive_filename
-  archive_filename="$(
-    printf '%s\n' "$file_tsv" |
-      head -n 1 |
-      cut -f2
-  )"
-
-  local archive_path="${db_subdir}/${archive_filename}"
-
-  [[ -f "$archive_path" ]] ||
-    die "Downloaded archive was not found: $archive_path"
-
-  # --------------------------------------------------------------------------
-  # Extract the archive according to the manifest
-  # --------------------------------------------------------------------------
-
-  case "$extract_type" in
-    tar.gz|tgz)
-      say "  Extracting archive: $archive_filename"
-
-      /usr/bin/tar \
-        -xzf "$archive_path" \
-        -C "$db_subdir" ||
-        die "Failed to extract tar.gz archive: $archive_filename"
-      ;;
-
-    gzip|gz)
-      # A plain .gz file represents one compressed output file rather than
-      # a tar archive.
-      local output_count
-      output_count="$(
-        printf '%s\n' "$output_files" |
-          awk 'NF {n++} END {print n + 0}'
-      )"
-
-      [[ "$output_count" -eq 1 ]] ||
-        die "gzip extraction requires exactly one declared output for $db_id"
-
-      local gzip_output
-      gzip_output="$(
-        printf '%s\n' "$output_files" |
-          awk 'NF {print; exit}'
-      )"
-
-      say "  Extracting gzip file: $archive_filename -> $gzip_output"
-
-      gunzip -c "$archive_path" > "${db_subdir}/${gzip_output}" ||
-        die "Failed to extract gzip file: $archive_filename"
-      ;;
-
-    none|"")
-      say "  No archive extraction requested."
-      ;;
-
-    *)
-      die "Unsupported extraction type '$extract_type' for database: $db_id"
-      ;;
-  esac
-
-  # --------------------------------------------------------------------------
-  # Validate all outputs declared by the manifest
-  # --------------------------------------------------------------------------
-
-  if [[ -n "$output_files" ]]; then
-    while IFS= read -r output_file; do
-      [[ -n "$output_file" ]] || continue
-
-      local output_path="${db_subdir}/${output_file}"
-
-      [[ -f "$output_path" ]] ||
-        die "Expected extracted file is missing: $output_path"
-
-      say "  Extracted: $output_path"
-    done <<< "$output_files"
-  fi
-
-  # --------------------------------------------------------------------------
-  # Read shared registration information
-  # --------------------------------------------------------------------------
-
-  local register_name
-  register_name="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-
-      value <- d$post_download$register$name
-
-      if (is.null(value) || !nzchar(value)) {
-        value <- d$id
-      }
-
-      cat(value)
-    ' "$db_json"
-  )"
-
-  local register_type
-  register_type="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-
-      value <- d$post_download$register$type
-
-      if (is.null(value) || !nzchar(value)) {
-        value <- if (identical(d$molecule, "protein")) "prot" else "nucl"
-      }
-
-      cat(value)
-    ' "$db_json"
-  )"
-
-  local metadata_relative
-  metadata_relative="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(commandArgs(TRUE)[1])
-
-      value <- d$post_download$register$metadata_path
-
-      if (!is.null(value)) {
-        cat(value)
-      }
-    ' "$db_json"
-  )"
-
-  local metadata_path=""
-
-  if [[ -n "$metadata_relative" ]]; then
-    metadata_path="${db_subdir}/${metadata_relative}"
-
-    [[ -f "$metadata_path" ]] ||
-      die "Metadata file was not found: $metadata_path"
-
-    say "  Metadata: $metadata_path"
-  fi
-
-  # BLAST files and the DIAMOND .dmnd file can share this prefix.
-  local db_base="${db_subdir}/${register_name}"
-
-  # --------------------------------------------------------------------------
-  # Read formatting operations
-  #
-  # Output columns:
-  #   tool<TAB>input
-  # --------------------------------------------------------------------------
-
-  local format_tsv
-  format_tsv="$(
-    "$CONDA_BIN" run -n "$ENV_NAME" Rscript -e '
-      d <- jsonlite::fromJSON(
-        commandArgs(TRUE)[1],
-        simplifyVector = FALSE
-      )
-
-      formats <- d$post_download$format_options
-
-      if (is.null(formats) || length(formats) == 0) {
-        quit(status = 2)
-      }
-
-      for (f in formats) {
-        input <- if (is.null(f$input)) "" else f$input
-
-        cat(
-          f$tool,
-          input,
-          sep = "\t"
-        )
-        cat("\n")
-      }
-    ' "$db_json"
-  )" || die "No formatting operations were defined for: $db_id"
-
-  # --------------------------------------------------------------------------
-  # Format and register each requested backend
-  # --------------------------------------------------------------------------
-
-  while IFS=$'\t' read -r tool input_relative; do
-    [[ -n "$tool" ]] ||
-      die "A formatting operation is missing its tool for: $db_id"
-
-    [[ -n "$input_relative" ]] ||
-      die "Formatting operation '$tool' is missing its input FASTA"
-
-    local fasta_path="${db_subdir}/${input_relative}"
-
-    [[ -f "$fasta_path" ]] ||
-      die "FASTA input was not found: $fasta_path"
-
-    case "$tool" in
-      makeblastdb)
-        say "  Building BLAST database"
-
-        "$CONDA_BIN" run -n "$ENV_NAME" makeblastdb \
-          -in "$fasta_path" \
-          -dbtype "$register_type" \
-          -out "$db_base" \
-          -parse_seqids ||
-          die "makeblastdb failed for $db_id"
-
-        yaml_upsert_db \
-          "${register_name}_blast" \
-          "$db_base" \
-          "$register_type" \
-          "blast" \
-          "$metadata_path" \
-          "$display_name" \
-          "$db_source" \
-          "$db_version"
-
-        say "  Registered BLAST DB: ${register_name}_blast"
-        ;;
-
-      diamond)
-        [[ "$register_type" == "prot" ]] ||
-          die "DIAMOND databases require protein sequences: $db_id"
-
-        say "  Building DIAMOND database"
-
-        "$CONDA_BIN" run -n "$ENV_NAME" diamond makedb \
-          --in "$fasta_path" \
-          --db "$db_base" ||
-          die "diamond makedb failed for $db_id"
-
-        yaml_upsert_db \
-          "${register_name}_diamond" \
-          "${db_base}.dmnd" \
-          "prot" \
-          "diamond" \
-          "$metadata_path" \
-          "$display_name" \
-          "$db_source" \
-          "$db_version"
-
-        say "  Registered DIAMOND DB: ${register_name}_diamond"
-        ;;
-
-      *)
-        die "Unsupported formatting tool '$tool' for database: $db_id"
-        ;;
-    esac
-
-  done <<< "$format_tsv"
-
-  say "  Completed database installation: $display_name"
-}
-
 create_gui_launcher() {
   local target_dir="$HOME/Applications"
   local app="$target_dir/LocAlignR.app"
@@ -705,7 +194,7 @@ create_gui_launcher() {
 
   mkdir -p "$macos" || die "Failed to create ~/Applications."
 
-  local app_version="${APP_VERSION:-0.2.1}"
+  local app_version="$APP_VERSION"
   local install_bin=""
 
   install_bin="$(normalize_conda_bin "${CONDA_BIN:-}" || true)"
@@ -798,8 +287,8 @@ Log file:
 \$LOG_FILE"
 fi
 
-ENV_CHECK_OUT="$( "$CONDA_BIN" run -n "$ENV_NAME" R -q -e '1' 2>&1 )"
-ENV_CHECK_STATUS=$?
+ENV_CHECK_OUT="\$( "\$CONDA_BIN" run -n "\$ENV_NAME" R -q -e '1' 2>&1 )"
+ENV_CHECK_STATUS=\$?
 log "Environment check exit status: \$ENV_CHECK_STATUS"
 if [[ -n "\$ENV_CHECK_OUT" ]]; then
   print -r -- "\$ENV_CHECK_OUT" >> "\$LOG_FILE"
@@ -811,8 +300,8 @@ Log file:
 \$LOG_FILE"
 fi
 
-PKG_CHECK_OUT="$( "$CONDA_BIN" run -n "$ENV_NAME" R -q -e 'packageVersion("LocAlignR")' 2>&1 )"
-PKG_CHECK_STATUS=$?
+PKG_CHECK_OUT="\$( "\$CONDA_BIN" run -n "\$ENV_NAME" R -q -e 'packageVersion("LocAlignR")' 2>&1 )"
+PKG_CHECK_STATUS=\$?
 log "Package check exit status: \$PKG_CHECK_STATUS"
 if [[ -n "\$PKG_CHECK_OUT" ]]; then
   print -r -- "\$PKG_CHECK_OUT" >> "\$LOG_FILE"
@@ -892,7 +381,7 @@ ${MINIFORGE_PREFIX}"
   MF_TMP="$(mktemp -t miniforge.XXXXXX).sh"
 
   say "Downloading: ${MF_NAME}"
-  curl -fL "$MF_URL" -o "$MF_TMP" || die "Failed to download Miniforge."
+  download_file "$MF_URL" "$MF_TMP" || die "Failed to download Miniforge."
 
   if [[ "$MF_SHA" == REPLACE_WITH_SHA256* ]]; then
     die "Miniforge SHA256 is not set. Update MINIFORGE_SHA256_* for ${MF_NAME}."
@@ -928,66 +417,44 @@ Continue?"
 
 # Strict, reproducible channel behavior: use override-channels.
 # Also ensure correct channel ordering for solvability (conda-forge first is typical for R stacks).
-"$CONDA_BIN" create -y -n "$ENV_NAME" \
-  --override-channels -c "$CF" -c "$BC" -c "$MYCHAN" \
-  "$PKG" r-jsonlite r-yaml r-openxlsx || die "Conda environment creation/install failed."
+# Reuse an existing environment without recreating it. Fail if its presence
+# cannot be determined; never remove an existing environment automatically.
+ENV_LIST="$("$CONDA_BIN" env list)" || die "Cannot list environments."
+ACTION=create
+if printf '%s\n' "$ENV_LIST" | awk -v n="$ENV_NAME" '$1 == n {found=1} END {exit !found}'; then
+  ACTION=install
+fi
+"$CONDA_BIN" "$ACTION" -y -n "$ENV_NAME" \
+  --override-channels --strict-channel-priority -c "$CF" -c "$BC" -c "$MYCHAN" \
+  "$PKG=$APP_VERSION" || die "Conda environment installation failed."
 
-say "Installed ${PKG} in environment ${ENV_NAME}"
+"$CONDA_BIN" run -n "$ENV_NAME" Rscript --vanilla -e '
+  stopifnot(as.character(packageVersion("LocAlignR")) == commandArgs(TRUE)[1])
+  p <- system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE)
+  source(p)
+' "$APP_VERSION" || die "Installed taxonomy runtime check failed."
 
 initialize_user_config_paths
 
-# ----------------------------
-# Step 3: optionally download, format, and register curated databases
-# ----------------------------
-say "== Step 3/3: Optional curated databases =="
-
-if ask_yes_no "Would you like to download curated databases now? Downloaded databases will be formatted and registered automatically."; then
-  [[ -f "$MANIFEST" ]] || die "Missing db_manifest.json: $MANIFEST"
-
+# Optional curated provisioning uses only the installed package's manifest and
+# backend, not the obsolete installer-specific manifest or formatting routines.
+say "== Step 3/4: Optional taxonomy-aware Swiss-Prot =="
+if ask_yes_no "Download and index taxonomy-aware Swiss-Prot now? Existing database files will be preserved. Choose a new parent folder if this database version already exists."; then
   DB_DIR=$(ask_folder)
-  [[ -n "$DB_DIR" ]] || die "No folder selected."
-  say "Databases will be downloaded to: $DB_DIR"
-
-  DB_TSV="$(manifest_list_tsv)"
-  [[ -n "$DB_TSV" ]] || die "Manifest has no databases."
-
-  DB_NAMES_CSV="$(printf '%s\n' "$DB_TSV" | cut -f2 | sed 's/"/\\"/g' | awk '{printf "\"%s\",", $0}' | sed 's/,$//')"
-
-  CHOSEN="$(osascript 2>/dev/null <<OSA || true
-set dbs to {${DB_NAMES_CSV}}
-set chosen to choose from list dbs with prompt "Select one or more databases to download" with multiple selections allowed
-if chosen is false then
-  return ""
-end if
-set AppleScript's text item delimiters to linefeed
-return chosen as text
-OSA
-)"
-
-  if [[ -z "$CHOSEN" ]]; then
-    say "No databases were selected."
+  if [[ -n "$DB_DIR" ]]; then
+    PROVISION_SCRIPT="$("$CONDA_BIN" run -n "$ENV_NAME" Rscript --vanilla -e 'cat(system.file("scripts/provision_curated_taxonomy.R", package="LocAlignR", mustWork=TRUE))')" || die "Missing installed provisioning script."
+    "$CONDA_BIN" run -n "$ENV_NAME" Rscript --vanilla "$PROVISION_SCRIPT" "$DB_DIR" "$USER_DB_YML" || die "Curated provisioning failed; inspect the log before retrying in a new folder."
   else
-    while IFS= read -r disp; do
-      disp="$(printf "%s" "$disp" | sed 's/^"//; s/"$//')"
-      [[ -n "$disp" ]] || continue
-
-      db_id="$(printf '%s\n' "$DB_TSV" | awk -F'\t' -v d="$disp" '$2==d{print $1; exit}')"
-      [[ -n "$db_id" ]] || die "Could not map selection to db id: $disp"
-
-      download_format_and_register_db "$db_id" "$disp" "$DB_DIR"
-    done <<< "$CHOSEN"
-
-    say ""
-    say "Download, formatting, and registration complete."
+    say "No folder selected; curated provisioning skipped."
   fi
 else
-  say "Curated database setup was skipped."
+  say "Curated database setup skipped; existing registry preserved."
 fi
 
 # ----------------------------
-# Step 5: optionally create launcher app
+# Step 4: optionally create launcher app
 # ----------------------------
-say "== Step 5/5: create LocAlignR launcher app =="
+say "== Step 4/4: create LocAlignR launcher app =="
 
 if ask_yes_no "Would you like to create a LocAlignR launcher app in ~/Applications (double-click to run)?"; then
   create_gui_launcher
