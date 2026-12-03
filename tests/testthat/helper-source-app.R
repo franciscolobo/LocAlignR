@@ -75,6 +75,7 @@ for (.f in c(
   "11_user_preferences.R",
   "12_job_report.R",
   "19_taxonomy_duckdb.R",
+  "20_taxonomy_composition.R",
   "13_taxonomy.R",
   "14_taxonomy_build.R",
   "15_taxonomy_search.R",

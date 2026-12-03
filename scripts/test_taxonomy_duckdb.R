@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Exercise real persistent backend without network, registry, or native engines.
-for (f in c('13_taxonomy.R','19_taxonomy_duckdb.R','16_taxonomy_annotation.R','17_taxonomy_summary.R'))
+for (f in c('13_taxonomy.R','14_taxonomy_build.R','19_taxonomy_duckdb.R','20_taxonomy_composition.R','16_taxonomy_annotation.R','17_taxonomy_summary.R'))
   source(file.path('inst/app/R',f))
 main <- function() {
   d <- tempfile('taxonomy-duckdb-test-'); dir.create(d)
@@ -29,6 +29,25 @@ main <- function() {
   paths <- localignr_taxonomy_paths(rows$taxon_id,idx)
   summary <- localignr_taxonomy_rank_summary(rows,'class',paths,idx)
   stopifnot(sum(summary$count)==3L,summary$count[summary$group=='40674']==2L)
+  map <- file.path(d,'sequence_taxid.tsv')
+  writeLines(c('id\ttaxid','a\t9606','b\t123','c\t10090','d\t40674'),map)
+  localignr_taxonomy_db_close(idx)
+  dest <- localignr_composition_build(map,d,5)
+  stamp2 <- file.info(dest)$mtime
+  stopifnot(identical(dest,localignr_composition_build(map,d,5)), identical(stamp2,file.info(dest)$mtime))
+  comp <- localignr_composition_connect(map,d,verify_map=TRUE)
+  on.exit(localignr_taxonomy_db_close(comp),add=TRUE,after=FALSE)
+  z <- localignr_composition_get(comp,c('1','40674','9606','123'))
+  root <- z[z$taxid=='1',]; human <- z[z$taxid=='9606',]; strain <- z[z$taxid=='123',]
+  stopifnot(root$subtree_sequence_count==4,root$observed_taxid_count==4,
+            root$observed_species_count==2,root$observed_tip_count==2,
+            human$direct_sequence_count==1,human$subtree_sequence_count==2,
+            strain$observed_species_count==0,comp$metadata$unresolved_sequences==1,
+            comp$metadata$coverage_percent==80)
+  localignr_taxonomy_db_close(comp)
+  writeLines(c('id\ttaxid','changed\t9606'),map)
+  stopifnot(inherits(try(localignr_composition_build(map,d,5),silent=TRUE),'try-error'))
+  message('PASS: observed composition counts, partial coverage, reuse and stale-map detection.')
   message('PASS: persistent taxonomy, reuse, names, merged/deleted IDs, lineage, subtree counts and summaries.')
 }
 main()

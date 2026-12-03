@@ -149,6 +149,7 @@ localignr_curated_install <- function(manifest, root, registry, archive = NULL,
   jsonlite::write_json(list(database=d$id,version=d$version,archive_sha256=f$sha256,archive_url=f$url,taxonomy_snapshot=basename(taxonomy_dir),sequence_count=n_total,merged_assignments=n_merged,
     taxonomy_coverage=list(total_sequences=n_total,directly_mapped=n_mapped-n_merged,
       merged_taxid_resolved=n_merged,mapped_sequences=n_mapped,unresolved_sequences=n_unresolved,coverage_percent=coverage)),file.path(output,"provisioning.json"),auto_unbox=TRUE,pretty=TRUE)
+  localignr_composition_build(file.path(output,"sequence_taxid.tsv"), taxonomy_dir, n_total)
   require_ok(!file.exists(destination) && file.rename(output,destination),"Cannot publish database directory")
   published <- TRUE
   current_hash <- if(file.exists(registry)) localignr_taxonomy_sha256(registry) else NULL

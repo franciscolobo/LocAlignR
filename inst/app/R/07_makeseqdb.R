@@ -206,6 +206,8 @@ run_makeseqdb_and_register <- function(
   
   taxonomy_map_path <- ""
   if (taxonomy_enabled) {
+    localignr_composition_build(taxonomy_build$map_path, taxonomy_build$taxonomy_dir,
+                               nrow(taxonomy_build$mapping))
     if (file.exists(final_dir) || !file.rename(stage, final_dir)) {
       stop("Cannot publish taxonomy-aware database directory.")
     }
