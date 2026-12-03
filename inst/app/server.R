@@ -32,6 +32,7 @@ source("R/11_user_preferences.R")
 source("R/12_job_report.R")
 source("R/19_taxonomy_duckdb.R")
 source("R/20_taxonomy_composition.R")
+source("R/21_taxonomy_picker.R")
 source("R/13_taxonomy.R")
 source("R/14_taxonomy_build.R")
 source("R/15_taxonomy_search.R")
@@ -186,18 +187,34 @@ server <- function(input, output, session) {
       return(tags$small(class = "text-danger", "Selected database does not support taxonomy filtering. Select None or change database."))
     NULL
   })
+  taxonomy_restore_request <- reactiveVal(NULL)
   collect_taxonomy_search <- function(db_res) {
     tryCatch({
-      filter <- localignr_taxonomy_filter(input$taxonomy_search_mode, input$taxonomy_search_ids)
+      mode <- input$taxonomy_search_mode %||% "none"
+      restore <- taxonomy_restore_request()
+      if (!identical(mode, "none") && !is.null(restore) &&
+          !identical(restore$serial, picker_cache$last_restore))
+        stop("Saved taxonomy selection is waiting for its database. Select the saved database or turn filtering off.")
+      filter <- localignr_taxonomy_filter(mode, input$taxonomy_search_ids)
+      if (!is.null(filter) && isTRUE(db_res$has_taxonomy) && !isTRUE(db_res$remote)) {
+        picker <- taxonomy_picker_data()
+        if (!is.null(picker$error)) stop(picker$error)
+        if (is.null(picker$nodes) || !identical(picker$key, picker_cache$ui_key))
+          stop("Taxonomy selector is not ready for this database. Wait for the choices to refresh.")
+        resolved <- localignr_picker_resolve(filter$ids, picker$nodes, taxonomy_index_for(db_res))
+        localignr_picker_filter_preview(picker$nodes, picker$metadata, resolved, filter$mode)
+      }
       localignr_taxonomy_search_config(filter, db_res)
     }, error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
   }
-  restore_taxonomy_search <- function(params) {
+  restore_taxonomy_search <- function(params, database = NULL, aligner = NULL) {
     filter <- params$taxonomy_filter
     updateSelectInput(session, "taxonomy_search_mode", selected = filter$mode %||% "none")
     ids <- if (is.null(filter) || identical(filter$mode, "none")) character() else
       localignr_taxonomy_filter(filter$mode, filter$ids)$ids
-    session$sendCustomMessage("localignr-taxonomy-restore", list(ids = as.list(ids)))
+    prev <- isolate(taxonomy_restore_request())
+    taxonomy_restore_request(list(serial = (prev$serial %||% 0L) + 1L,
+      mode = filter$mode %||% "none", ids = ids, database = database, aligner = aligner))
   }
 
   # Search strategy import is applied asynchronously after dynamic UI updates.
@@ -308,7 +325,7 @@ server <- function(input, output, session) {
         session$onFlushed(function() {
           restored_param_values(user_prefs$parameters %||% list())
           apply_parameter_values(user_prefs$parameters %||% list())
-          restore_taxonomy_search(user_prefs$parameters %||% list())
+          restore_taxonomy_search(user_prefs$parameters %||% list(), user_prefs$database, user_prefs$aligner)
           
           logf("[PREFS] Loaded user preferences from %s", user_preferences_file)
           restoring_preferences(FALSE)
@@ -359,46 +376,131 @@ server <- function(input, output, session) {
       meta
     })
   })
-  # Search only the selected alignment database's taxonomy snapshot.
+  # Native server-side Selectize. Read only the selected composition sidecar;
+  # cache the observed choices across BLAST/DIAMOND indexes sharing the map.
+  picker_cache <- new.env(parent = emptyenv())
+  picker_cache$last_restore <- 0L
+  picker_cache$max_options <- 50L
+  taxonomy_picker_data <- reactive({
+    row <- taxonomy_search_row()
+    if (is.null(row)) return(list(key = "no-taxonomy", nodes = NULL, error = NULL))
+    tryCatch({
+      path <- localignr_composition_path(row$taxonomy_map_path)
+      info <- file.info(path)
+      key <- list(row$taxonomy_map_path, row$taxonomy_dir, info$size, info$mtime)
+      if (!identical(key, picker_cache$data_key)) {
+        data <- localignr_picker_load(row, taxonomy_index_for(row))
+        picker_cache$data <- data
+        picker_cache$data_key <- key
+      }
+      c(list(key = key, error = NULL), picker_cache$data)
+    }, error = function(e) list(key = list("error", row$taxonomy_map_path, conditionMessage(e)),
+                                nodes = NULL, error = conditionMessage(e)))
+  })
+
   taxonomy_picker_status <- reactiveVal("")
   output$taxonomy_picker_status <- renderText(taxonomy_picker_status())
-  observeEvent(taxonomy_search_row(), {
-    session$sendCustomMessage("localignr-taxonomy-reset", list())
-    taxonomy_picker_status("")
-  }, ignoreNULL = FALSE)
-  observeEvent(input$taxonomy_picker_query, {
-    request <- input$taxonomy_picker_query
-    query <- trimws(request$query %||% "")
-    choices <- list()
-    status <- ""
-    if (nzchar(query) && (grepl("^[0-9]+$", query) || nchar(query) >= 3L)) {
-      tryCatch({
-        row <- taxonomy_search_row()
-        if (is.null(row)) stop("Select a taxonomy-aware local database.")
-        if (identical(input$taxonomy_search_mode %||% "none", "none")) return(NULL)
-        index <- taxonomy_index_for(row)
-        found <- localignr_taxonomy_find(query, index, limit = 50L)
-        choices <- localignr_taxonomy_picker_options(found, query = query)
-        status <- if (!length(choices)) "No matching taxa." else
-          if (length(choices) == 50L) "Showing up to 50 matches; refine your search if needed." else ""
-      }, error = function(e) { status <<- conditionMessage(e) })
+  observeEvent(list(taxonomy_search_row(), input$db, input$aligner,
+                    input$taxonomy_search_mode, taxonomy_restore_request()), {
+    restore <- taxonomy_restore_request()
+    restoring <- !is.null(restore) && !identical(restore$serial, picker_cache$last_restore)
+    mode <- input$taxonomy_search_mode %||% "none"
+    # The existing preference/strategy restore first changes aligner/database
+    # in the browser. Wait for a valid saved target rather than resolving IDs
+    # against a transiently selected different database.
+    if (restoring && restore$mode != "none" && nzchar(restore$database %||% "")) {
+      target_engine <- tolower(restore$aligner %||% "BLAST")
+      reg <- normalize_registry_df(db_registry())
+      target_exists <- any(reg$name == restore$database & reg$backend == target_engine)
+      if (target_exists && (!identical(input$db, restore$database) ||
+          !identical(tolower(input$aligner %||% "BLAST"), target_engine))) {
+        taxonomy_picker_status("Waiting for the database specified by the saved search strategy.")
+        return()
+      }
     }
-    taxonomy_picker_status(status)
-    session$sendCustomMessage("localignr-taxonomy-results", list(
-      token = request$token, choices = choices
-    ))
-  }, ignoreInit = TRUE)
-  # Restore readable labels for saved numeric IDs, but never silently drop an
-  # unknown ID or change the saved filter when switching databases.
-  observe({
-    ids <- input$taxonomy_search_ids %||% character()
+    if (restoring) mode <- restore$mode
+    if (identical(mode, "none") && !restoring) return()
+    # When aligner changes, the old database input can briefly still belong
+    # to the previous engine. Do not refresh/clear the selection in that gap.
     row <- taxonomy_search_row()
-    if (!length(ids) || is.null(row) || identical(input$taxonomy_search_mode %||% "none", "none")) return()
+    if (is.null(row) && !restoring) {
+      reg <- normalize_registry_df(db_registry())
+      old <- reg[reg$name %in% (input$db %||% character()), , drop = FALSE]
+      if (nrow(old) == 1L && old$backend != tolower(input$aligner %||% "BLAST")) return()
+    }
+    ids <- if (restoring) restore$ids else input$taxonomy_search_ids %||% character()
+    ids <- unique(as.character(ids))
+    ids <- ids[!is.na(ids) & nzchar(ids)]
+    # With mode None, a strategy explicitly clears selected taxa, but we do
+    # not query DuckDB or send a large set of choices on normal startup.
+    picker <- if (identical(mode, "none")) list(key = "none", nodes = NULL) else taxonomy_picker_data()
+    if (!restoring && identical(picker$key, picker_cache$ui_key)) return()
+    choices <- localignr_picker_empty_choices()
+    if (!is.null(picker$nodes)) {
+      resolved <- tryCatch(localignr_picker_resolve(ids, picker$nodes, taxonomy_index_for(row)),
+        error = function(e) {
+          showNotification(paste("Could not resolve saved TaxIDs:", conditionMessage(e)), type = "warning")
+          localignr_picker_resolve(ids, picker$nodes)
+        })
+      choices <- localignr_picker_selected_choices(picker$choices, resolved)
+      taxonomy_picker_status(sprintf("%s represented taxonomic nodes; %s mapped sequences.",
+        localignr_picker_format_count(nrow(picker$nodes)),
+        localignr_picker_format_count(picker$metadata$mapped_sequences)))
+    } else {
+      resolved <- localignr_picker_resolve(ids, data.frame(taxid = character()))
+      choices <- localignr_picker_selected_choices(choices, resolved)
+      taxonomy_picker_status(picker$error %||% if (identical(mode, "none")) "" else
+        "No taxonomy composition for this database.")
+    }
+    # Shiny includes the selected values in the first server response, up to
+    # maxOptions. Increase that limit only when necessary to restore a long
+    # saved list without truncating selections.
+    max_options <- max(50L, length(ids) + 10L)
+    options <- if (max_options > picker_cache$max_options) list(maxOptions = max_options) else list()
+    if (length(options)) picker_cache$max_options <- max_options
+    freezeReactiveValue(input, "taxonomy_search_ids")
+    updateSelectizeInput(session, "taxonomy_search_ids", choices = choices,
+      selected = ids, options = options, server = TRUE)
+    picker_cache$ui_key <- picker$key
+    if (restoring) picker_cache$last_restore <- restore$serial
+  }, ignoreNULL = FALSE, priority = -10)
+
+  taxonomy_picker_selection <- reactive({
+    picker <- taxonomy_picker_data()
+    if (!is.null(picker$error)) stop(picker$error)
+    if (is.null(picker$nodes)) stop("Select a taxonomy-aware local database.")
+    resolved <- localignr_picker_resolve(input$taxonomy_search_ids %||% character(),
+      picker$nodes, taxonomy_index_for(taxonomy_search_row()))
+    list(picker = picker, resolved = resolved)
+  })
+  output$taxonomy_filter_preview <- renderUI({
+    mode <- input$taxonomy_search_mode %||% "none"
+    if (identical(mode, "none")) return(NULL)
     tryCatch({
-      index <- taxonomy_index_for(row)
-      labels <- localignr_taxonomy_picker_labels(ids, index)
-      session$sendCustomMessage("localignr-taxonomy-labels", list(choices = labels))
-    }, error = function(e) taxonomy_picker_status(conditionMessage(e)))
+      restore <- taxonomy_restore_request()
+      if (!is.null(restore) && !identical(restore$serial, picker_cache$last_restore))
+        return(tags$small("Select the saved database to restore the filter, or choose None."))
+      if ("1" %in% (input$taxonomy_search_ids %||% character())) {
+        return(tags$small(
+          class = "text-danger",
+          paste(
+            "TaxID 1 cannot be used as a search filter.",
+            "Remove it or select None to search the entire database."
+          )
+        ))
+      }
+      s <- taxonomy_picker_selection()
+      if (!nrow(s$resolved)) return(tags$small("Select at least one taxon to preview the filter."))
+      p <- localignr_picker_filter_preview(s$picker$nodes, s$picker$metadata, s$resolved, mode)
+      fmt <- localignr_picker_format_count
+      tags$div(class = "well well-sm",
+        tags$strong(sprintf("Mapped sequences satisfying filter: %s / %s (%.2f%% of mapped)",
+          fmt(p$retained_mapped), fmt(p$mapped), 100 * p$retained_mapped / p$mapped)),
+        tags$br(), tags$small(sprintf("Total database: %s sequences. %s unresolved; excluded from this estimate. Native engine behavior for unresolved sequences may differ.",
+          fmt(p$total), fmt(p$unresolved))),
+        if (p$overlapping_taxa > 0L) tags$div(tags$small(sprintf(
+          "%d selected descendant clade(s) already covered by an ancestor; counted once.", p$overlapping_taxa))))
+    }, error = function(e) tags$small(class = "text-danger", conditionMessage(e)))
   })
   output$taxonomy_annotation_status <- renderText({
     req(xml_current())
@@ -615,7 +717,7 @@ server <- function(input, output, session) {
       )
       
       params <- strategy$parameters %||% list()
-      restore_taxonomy_search(params)
+      restore_taxonomy_search(params, strategy$database, strategy$aligner)
       
       session$onFlushed(function() {
         session$onFlushed(function() {

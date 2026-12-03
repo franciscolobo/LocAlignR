@@ -79,15 +79,18 @@ panel_run_aligner <- function() {
               "taxonomy_search_ids", "Select taxa:", choices = NULL,
               multiple = TRUE,
               options = list(
-                placeholder = "Type a scientific name or NCBI TaxID",
+                placeholder = "Search by name, synonym or NCBI TaxID",
                 maxOptions = 50L,
                 plugins = list("remove_button"),
                 create = FALSE,
-                onInitialize = I("function() { window.localignrTaxonomyPicker(this); }")
+                searchField = c("scientific", "value", "aliases"),
+                searchConjunction = "and",
+                loadThrottle = 300L
               )
             ),
-            helpText("Type at least 3 characters of a scientific name, or a numeric TaxID. Select one or more taxa. Descendants are included."),
-            textOutput("taxonomy_picker_status")
+            helpText("Only represented taxa and their ancestors are searchable. Counts include descendant sequences."),
+            textOutput("taxonomy_picker_status"),
+            uiOutput("taxonomy_filter_preview")
           )
         ),
 

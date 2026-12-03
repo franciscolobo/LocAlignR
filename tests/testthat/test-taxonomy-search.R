@@ -38,3 +38,24 @@ test_that("search strategies retain taxonomy filters", {
   write_search_strategy(build_search_strategy(list(), list(taxonomy_filter = f)), path)
   expect_equal(read_search_strategy(path)$parameters$taxonomy_filter, f)
 })
+
+test_that("root TaxID is rejected as a native search filter", {
+  expect_error(
+    localignr_taxonomy_filter("include", "1"),
+    "TaxID 1"
+  )
+
+  expect_error(
+    localignr_taxonomy_filter("exclude", "1"),
+    "TaxID 1"
+  )
+
+  expect_error(
+    localignr_taxonomy_filter("include", c("1", "9606")),
+    "TaxID 1"
+  )
+
+  expect_null(
+    localignr_taxonomy_filter("none", "1")
+  )
+})

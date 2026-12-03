@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # Exercise real persistent backend without network, registry, or native engines.
-for (f in c('13_taxonomy.R','14_taxonomy_build.R','19_taxonomy_duckdb.R','20_taxonomy_composition.R','16_taxonomy_annotation.R','17_taxonomy_summary.R'))
+for (f in c('13_taxonomy.R','14_taxonomy_build.R','19_taxonomy_duckdb.R','20_taxonomy_composition.R','21_taxonomy_picker.R','16_taxonomy_annotation.R','17_taxonomy_summary.R'))
   source(file.path('inst/app/R',f))
 main <- function() {
   d <- tempfile('taxonomy-duckdb-test-'); dir.create(d)
@@ -44,6 +44,37 @@ main <- function() {
             human$direct_sequence_count==1,human$subtree_sequence_count==2,
             strain$observed_species_count==0,comp$metadata$unresolved_sequences==1,
             comp$metadata$coverage_percent==80)
+  localignr_taxonomy_db_close(comp)
+  # Exercise the same choice-building and preview functions used by Shiny.
+  idx <- localignr_taxonomy_db_connect(d)
+  picker <- localignr_picker_load(list(taxonomy_map_path=map,taxonomy_dir=d),idx)
+  nodes <- picker$nodes; choices <- picker$choices
+    stopifnot(nrow(choices)==4L, !"1" %in% choices$value, !anyDuplicated(choices$value),
+    grepl('human', choices$aliases[choices$value=='9606'], fixed=TRUE),
+    grepl('2 seqs', choices$label[choices$value=='9606'], fixed=TRUE))
+  resolved <- localignr_picker_resolve(c('40674','9606','123','998'),nodes,idx)
+  stopifnot(all(resolved$represented), resolved$canonical[4]=='9606')
+  inc <- localignr_picker_filter_preview(nodes,picker$metadata,resolved,'include')
+  exc <- localignr_picker_filter_preview(nodes,picker$metadata,resolved,'exclude')
+  stopifnot(inc$retained_mapped==4,inc$overlapping_taxa==2,identical(inc$effective_taxids,'40674'),
+    exc$retained_mapped==0,exc$unresolved==1,exc$total==5)
+  disjoint <- localignr_picker_resolve(c('9606','10090'),nodes,idx)
+  stopifnot(localignr_picker_filter_preview(nodes,picker$metadata,disjoint,'include')$retained_mapped==3,
+    localignr_picker_filter_preview(nodes,picker$metadata,disjoint,'exclude')$retained_mapped==1)
+  bad <- localignr_picker_resolve(c('9606','42','998'),nodes,idx)
+  augmented <- localignr_picker_selected_choices(choices,bad)
+  stopifnot(identical(bad$represented,c(TRUE,FALSE,TRUE)),nrow(augmented)==6L,
+    grepl('not represented',augmented$label[augmented$value=='42'],fixed=TRUE),
+    grepl('saved TaxID 998',augmented$label[augmented$value=='998'],fixed=TRUE),
+    inherits(try(localignr_picker_filter_preview(nodes,picker$metadata,bad,'include'),silent=TRUE),'try-error'))
+  # A valid current reference taxon can still be absent in a particular DB.
+  absent <- localignr_picker_resolve('10090',nodes[nodes$taxid!='10090',],idx)
+  stopifnot(identical(absent$canonical,'10090'), !absent$represented,
+    nrow(localignr_picker_selected_choices(localignr_picker_empty_choices(),absent))==1L,
+    localignr_picker_filter_preview(nodes,picker$metadata,
+      localignr_picker_resolve(c('1','9606'),nodes,idx),'include')$retained_mapped==4)
+  localignr_taxonomy_db_close(idx)
+  message('PASS: database-specific choices, aliases, saved IDs and overlap-aware filter preview.')
   localignr_taxonomy_db_close(comp)
   writeLines(c('id\ttaxid','changed\t9606'),map)
   stopifnot(inherits(try(localignr_composition_build(map,d,5),silent=TRUE),'try-error'))

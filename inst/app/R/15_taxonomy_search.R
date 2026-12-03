@@ -8,7 +8,19 @@ localignr_taxonomy_filter <- function(mode = "none", ids = "") {
   raw <- trimws(paste(ids, collapse = ","))
   if (!grepl("^[1-9][0-9]*([,[:space:]]+[1-9][0-9]*)*$", raw))
     stop("Enter positive integer TaxIDs separated by commas or whitespace.", call. = FALSE)
-  list(mode = mode, ids = unique(strsplit(raw, "[,[:space:]]+")[[1L]]))
+  taxids <- unique(strsplit(raw, "[,[:space:]]+")[[1L]])
+  if ("1" %in% taxids) {
+    stop(
+      paste(
+        "The NCBI taxonomy root (TaxID 1) cannot be used",
+        "as a portable taxonomy filter.",
+        "Select None to search the entire database,",
+        "or select specific taxonomic groups."
+      ),
+      call. = FALSE
+    )
+  }
+  list(mode = mode, ids = taxids)
 }
 
 localignr_taxonomy_search_config <- function(filter, db_res) {
