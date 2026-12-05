@@ -1,6 +1,6 @@
 {% set name = "r-localignr" %}
 {% set version = "0.3.0" %}
-{% set build = 2 %}
+{% set build = 3 %}
 
 package:
   name: {{ name|lower }}
