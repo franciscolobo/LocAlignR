@@ -20,6 +20,7 @@ app_root <- normalizePath(".", winslash = "/", mustWork = TRUE)
 source("R/00_utils.R")
 source("R/01_metadata.R")
 source("R/02_user_db_registry.R")
+source("R/23_alignment_model.R")
 source("R/03_alignment_rendering.R")
 source("R/04_alignment_results.R")
 source("R/05_blast_run.R")
@@ -752,6 +753,13 @@ server <- function(input, output, session) {
     xml_current(xml)
   })
   
+  # Cache document-local HSP pointers for repeated selections.
+  alignment_index <- reactive({
+    x <- xml_current()
+    req(!is.null(x))
+    localignr_alignment_index(x)
+  })
+
    # ---- Parse alignment XML ----
   parsedresults <- reactive({
     x <- xml_current()
@@ -1008,7 +1016,8 @@ server <- function(input, output, session) {
     rows <- taxonomy_subset_rows()
     sel <- input$taxonomy_subset_table_rows_selected
     req(length(sel) == 1L, sel >= 1L, sel <= nrow(rows))
-    render_alignment_for_row(xml_doc = xml_current(), row_index = rows$xml_row[sel], width = 40)
+    render_alignment_for_row(xml_doc = xml_current(), row_index = rows$xml_row[sel], width = 40,
+                             index = alignment_index())
   })
   output$download_taxonomy_summary <- downloadHandler(
     filename = function() "taxonomy_rank_summary.tsv",
@@ -1049,7 +1058,7 @@ server <- function(input, output, session) {
     x <- xml_current()
     req(!is.null(x))
     
-    render_alignment_for_row(xml_doc = x, row_index = sel, width = 40)
+    render_alignment_for_row(xml_doc = x, row_index = sel, width = 40, index = alignment_index())
   })
   
   # ---- Download HTML report ----
