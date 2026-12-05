@@ -38,7 +38,7 @@ Install [Miniforge](https://github.com/conda-forge/miniforge) if Conda is not av
 ```bash
 conda create -n localignr -y --override-channels --strict-channel-priority \
   -c conda-forge -c bioconda -c franciscolobo \
-  r-localignr=0.2.1 r-jsonlite
+  r-localignr=0.3.0
 conda activate localignr
 blastp -version
 makeblastdb -version
@@ -46,7 +46,31 @@ diamond version
 R -e 'LocAlignR::run_app()'
 ```
 
-The package installs R, required R packages and alignment engines. The explicit `r-jsonlite` requirement covers the current published recipe's missing direct dependency. Do not install the two LocAlignR Conda variants in the same environment.
+The package installs R, required R packages and alignment engines. The 0.3.0 package includes DBI and DuckDB for taxonomy support. Do not install the two LocAlignR Conda variants in the same environment.
+
+### Optional taxonomy-aware Swiss-Prot (0.3.0)
+
+The macOS installer calls the shared provisioning script shipped with the installed R package. On Linux or for manual installation, use the same script from the activated environment:
+
+```bash
+Rscript --vanilla -e 'source(system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE))'
+PROVISION=$(Rscript --vanilla -e 'cat(system.file("scripts/provision_curated_taxonomy.R", package="LocAlignR", mustWork=TRUE))')
+REGISTRY=$(Rscript --vanilla -e 'cat(file.path(tools::R_user_dir("LocAlignR","config"),"user_dbs.yml"))')
+DB_ROOT="$HOME/LocAlignR-databases"
+mkdir -p "$DB_ROOT"
+Rscript --vanilla "$PROVISION" "$DB_ROOT" "$REGISTRY"
+```
+
+Close LocAlignR before provisioning. Choose a different parent folder if the versioned destination already exists. The shared backend uses the installed manifest, verifies the download, prepares or reuses NCBI taxonomy resources, creates both indexes and a shared composition database, and updates the registry only after validation. Existing database files are not removed. Skipping provisioning keeps existing registry entries; legacy non-taxonomy indexes remain usable.
+
+For an existing taxonomy-aware registry that predates the persistent sidecars, explicitly prepare existing snapshots before preparing composition (no downloads or reindexing):
+
+```bash
+Rscript --vanilla "$(Rscript --vanilla -e 'cat(system.file("scripts/prepare_taxonomy_duckdb.R", package="LocAlignR", mustWork=TRUE))')"
+Rscript --vanilla "$(Rscript --vanilla -e 'cat(system.file("scripts/prepare_taxonomy_composition.R", package="LocAlignR", mustWork=TRUE))')" "$REGISTRY"
+```
+
+Only run these migration commands if there are existing valid taxonomy snapshots and registered taxonomy-aware databases. They are not needed after fresh provisioning. Existing Conda environments may be upgraded using `conda install -n localignr --override-channels --strict-channel-priority -c conda-forge -c bioconda -c franciscolobo r-localignr=0.3.0` after closing the application. Back up the registry first.
 
 ## Tool discovery and configuration
 

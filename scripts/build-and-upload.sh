@@ -277,9 +277,11 @@ test_installation() (
     conda run -n "$TEST_ENV" Rscript --vanilla -e \
         "library('$R_PACKAGE_NAME'); stopifnot(as.character(packageVersion('$R_PACKAGE_NAME')) == '$version', is.function(LocAlignR::run_app)); cat('R package validation passed\\n')"
 
+    conda run -n "$TEST_ENV" Rscript --vanilla -e 'source(system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE))'
+
     log_info "Checking alignment executables..."
     local program
-    for program in blastp blastn blastx tblastn tblastx makeblastdb; do
+    for program in blastp blastn blastx tblastn tblastx makeblastdb blastdbcmd; do
         conda run -n "$TEST_ENV" "$program" -version
     done
     conda run -n "$TEST_ENV" diamond version

@@ -30,6 +30,15 @@ source("R/09_aligner_params.R")
 source("R/10_search_strategy.R")
 source("R/11_user_preferences.R")
 source("R/12_job_report.R")
+source("R/19_taxonomy_duckdb.R")
+source("R/20_taxonomy_composition.R")
+source("R/21_taxonomy_picker.R")
+source("R/13_taxonomy.R")
+source("R/14_taxonomy_build.R")
+source("R/15_taxonomy_search.R")
+source("R/16_taxonomy_annotation.R")
+source("R/17_taxonomy_summary.R")
+source("R/22_taxonomy_treemap.R")
 
 source("R/90_diagnostics.R", local = TRUE)
 source("R/91_databases.R", local = TRUE)
@@ -164,6 +173,51 @@ server <- function(input, output, session) {
     allowed_db_choices = allowed_db_choices
   )
  
+  taxonomy_search_row <- reactive({
+    reg <- normalize_registry_df(db_registry())
+    if (length(input$db) != 1L || is.na(input$db) || !nzchar(input$db) || input$db %in% c("nr", "nt")) return(NULL)
+    row <- reg[reg$name == input$db & reg$backend == tolower(input$aligner %||% "BLAST"), , drop = FALSE]
+    if (nrow(row) == 1L && isTRUE(row$has_taxonomy[1L])) as.list(row[1L, ]) else NULL
+  })
+  taxonomy_search_available <- reactive(!is.null(taxonomy_search_row()))
+  output$taxonomy_search_available <- reactive(taxonomy_search_available())
+  outputOptions(output, "taxonomy_search_available", suspendWhenHidden = FALSE)
+  output$taxonomy_search_status <- renderUI({
+    if (taxonomy_search_available()) return(tags$small("Taxonomy-aware local database."))
+    if (!identical(input$taxonomy_search_mode %||% "none", "none"))
+      return(tags$small(class = "text-danger", "Selected database does not support taxonomy filtering. Select None or change database."))
+    NULL
+  })
+  taxonomy_restore_request <- reactiveVal(NULL)
+  collect_taxonomy_search <- function(db_res) {
+    tryCatch({
+      mode <- input$taxonomy_search_mode %||% "none"
+      restore <- taxonomy_restore_request()
+      if (!identical(mode, "none") && !is.null(restore) &&
+          !identical(restore$serial, picker_cache$last_restore))
+        stop("Saved taxonomy selection is waiting for its database. Select the saved database or turn filtering off.")
+      filter <- localignr_taxonomy_filter(mode, input$taxonomy_search_ids)
+      if (!is.null(filter) && isTRUE(db_res$has_taxonomy) && !isTRUE(db_res$remote)) {
+        picker <- taxonomy_picker_data()
+        if (!is.null(picker$error)) stop(picker$error)
+        if (is.null(picker$nodes) || !identical(picker$key, picker_cache$ui_key))
+          stop("Taxonomy selector is not ready for this database. Wait for the choices to refresh.")
+        resolved <- localignr_picker_resolve(filter$ids, picker$nodes, taxonomy_index_for(db_res))
+        localignr_picker_filter_preview(picker$nodes, picker$metadata, resolved, filter$mode)
+      }
+      localignr_taxonomy_search_config(filter, db_res)
+    }, error = function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
+  }
+  restore_taxonomy_search <- function(params, database = NULL, aligner = NULL) {
+    filter <- params$taxonomy_filter
+    updateSelectInput(session, "taxonomy_search_mode", selected = filter$mode %||% "none")
+    ids <- if (is.null(filter) || identical(filter$mode, "none")) character() else
+      localignr_taxonomy_filter(filter$mode, filter$ids)$ids
+    prev <- isolate(taxonomy_restore_request())
+    taxonomy_restore_request(list(serial = (prev$serial %||% 0L) + 1L,
+      mode = filter$mode %||% "none", ids = ids, database = database, aligner = aligner))
+  }
+
   # Search strategy import is applied asynchronously after dynamic UI updates.
   pending_strategy <- reactiveVal(NULL)
   
@@ -175,7 +229,7 @@ server <- function(input, output, session) {
   
   # ---- Helper: update parameter inputs from a named parameter list ----
   apply_parameter_values <- function(params) {
-    for (nm in names(params)) {
+    for (nm in setdiff(names(params), "taxonomy_filter")) {
       id <- aligner_param_input_id(nm)
       val <- params[[nm]]
       
@@ -189,6 +243,7 @@ server <- function(input, output, session) {
   
   # ---- Helper: persist current UI/search settings ----
   save_current_preferences <- function(params) {
+    if (!is.null(params$taxonomy_filter)) params$taxonomy_filter$directory <- NULL
     prefs <- build_current_preferences(input, params = params)
     save_user_preferences(prefs)
     logf("[PREFS] Saved user preferences to %s", user_preferences_file)
@@ -271,6 +326,7 @@ server <- function(input, output, session) {
         session$onFlushed(function() {
           restored_param_values(user_prefs$parameters %||% list())
           apply_parameter_values(user_prefs$parameters %||% list())
+          restore_taxonomy_search(user_prefs$parameters %||% list(), user_prefs$database, user_prefs$aligner)
           
           logf("[PREFS] Loaded user preferences from %s", user_preferences_file)
           restoring_preferences(FALSE)
@@ -280,31 +336,190 @@ server <- function(input, output, session) {
     }, once = TRUE)
   }, once = TRUE)
   
-  # ---- Metadata cache ----
+  # Bind annotation context to the result, not the live database selector.
+  result_db <- reactiveVal(NULL)
+  # NULL filter is known unfiltered only when provenance is recorded.
+  result_search_scope <- reactiveVal(NULL)
   metadata_cache <- new.env(parent = emptyenv())
-
-  subject_meta <- reactive({
-    req(input$db)
-
-    cache_key <- metadata_cache_key(input$db, db_registry())
-
-    if (exists(cache_key, envir = metadata_cache, inherits = FALSE)) {
-      logf("[META] Using cached metadata for DB: %s", input$db)
-      return(get(cache_key, envir = metadata_cache, inherits = FALSE))
+  taxonomy_cache <- new.env(parent = emptyenv())
+  session$onSessionEnded(function() localignr_taxonomy_db_close(taxonomy_cache$index))
+  selected_annotation_db <- function() {
+    reg <- normalize_registry_df(db_registry())
+    if (length(input$db) != 1L || input$db %in% c("nr", "nt")) return(NULL)
+    row <- reg[reg$name == input$db, , drop = FALSE]
+    if (nrow(row) == 1L) as.list(row[1L, ]) else NULL
+  }
+  taxonomy_index_for <- function(row) {
+    if (is.null(row) || !isTRUE(row$has_taxonomy)) return(NULL)
+    directory <- row$taxonomy_dir
+    if (length(directory) != 1L || is.na(directory) || !nzchar(directory)) stop("Missing taxonomy directory.")
+    if (!identical(taxonomy_cache$directory, directory)) {
+      index <- localignr_taxonomy_index(directory)
+      localignr_taxonomy_db_close(taxonomy_cache$index)
+      taxonomy_cache$index <- index
+      taxonomy_cache$directory <- directory
     }
-
-    shinybusy::show_modal_spinner(
-      spin = "fading-circle",
-      text = sprintf("Loading metadata for %s...", input$db)
-    )
-    on.exit(shinybusy::remove_modal_spinner(), add = TRUE)
-
-    meta <- load_subject_meta_for_db(input$db, db_registry())
-    assign(cache_key, meta, envir = metadata_cache)
-
-    meta
+    taxonomy_cache$index
+  }
+  subject_meta <- reactive({
+    row <- result_db()
+    df <- parsedresults()
+    if (is.null(row)) return(empty_subject_meta())
+    path <- row$metadata_path
+    key <- if (length(path) == 1L && !is.na(path) && nzchar(path)) path else "NO_METADATA"
+    if (!exists(key, envir = metadata_cache, inherits = FALSE))
+      assign(key, load_subject_meta(path), envir = metadata_cache)
+    meta <- get(key, envir = metadata_cache, inherits = FALSE)
+    if (!isTRUE(row$has_taxonomy)) return(meta)
+    tryCatch({
+      mapping <- localignr_taxonomy_read_map(row$taxonomy_map_path)
+      localignr_taxonomy_annotate(df$hit_ID, meta, mapping, taxonomy_index_for(row))
+    }, error = function(e) {
+      showNotification(paste("Taxonomy annotation unavailable:", conditionMessage(e)), type = "warning")
+      meta
+    })
   })
-  
+  # Native server-side Selectize. Read only the selected composition sidecar;
+  # cache the observed choices across BLAST/DIAMOND indexes sharing the map.
+  picker_cache <- new.env(parent = emptyenv())
+  picker_cache$last_restore <- 0L
+  picker_cache$max_options <- 50L
+  taxonomy_picker_data <- reactive({
+    row <- taxonomy_search_row()
+    if (is.null(row)) return(list(key = "no-taxonomy", nodes = NULL, error = NULL))
+    tryCatch({
+      path <- localignr_composition_path(row$taxonomy_map_path)
+      info <- file.info(path)
+      key <- list(row$taxonomy_map_path, row$taxonomy_dir, info$size, info$mtime)
+      if (!identical(key, picker_cache$data_key)) {
+        data <- localignr_picker_load(row, taxonomy_index_for(row))
+        picker_cache$data <- data
+        picker_cache$data_key <- key
+      }
+      c(list(key = key, error = NULL), picker_cache$data)
+    }, error = function(e) list(key = list("error", row$taxonomy_map_path, conditionMessage(e)),
+                                nodes = NULL, error = conditionMessage(e)))
+  })
+
+  taxonomy_picker_status <- reactiveVal("")
+  output$taxonomy_picker_status <- renderText(taxonomy_picker_status())
+  observeEvent(list(taxonomy_search_row(), input$db, input$aligner,
+                    input$taxonomy_search_mode, taxonomy_restore_request()), {
+    restore <- taxonomy_restore_request()
+    restoring <- !is.null(restore) && !identical(restore$serial, picker_cache$last_restore)
+    mode <- input$taxonomy_search_mode %||% "none"
+    # The existing preference/strategy restore first changes aligner/database
+    # in the browser. Wait for a valid saved target rather than resolving IDs
+    # against a transiently selected different database.
+    if (restoring && restore$mode != "none" && nzchar(restore$database %||% "")) {
+      target_engine <- tolower(restore$aligner %||% "BLAST")
+      reg <- normalize_registry_df(db_registry())
+      target_exists <- any(reg$name == restore$database & reg$backend == target_engine)
+      if (target_exists && (!identical(input$db, restore$database) ||
+          !identical(tolower(input$aligner %||% "BLAST"), target_engine))) {
+        taxonomy_picker_status("Waiting for the database specified by the saved search strategy.")
+        return()
+      }
+    }
+    if (restoring) mode <- restore$mode
+    if (identical(mode, "none") && !restoring) return()
+    # When aligner changes, the old database input can briefly still belong
+    # to the previous engine. Do not refresh/clear the selection in that gap.
+    row <- taxonomy_search_row()
+    if (is.null(row) && !restoring) {
+      reg <- normalize_registry_df(db_registry())
+      old <- reg[reg$name %in% (input$db %||% character()), , drop = FALSE]
+      if (nrow(old) == 1L && old$backend != tolower(input$aligner %||% "BLAST")) return()
+    }
+    ids <- if (restoring) restore$ids else input$taxonomy_search_ids %||% character()
+    ids <- unique(as.character(ids))
+    ids <- ids[!is.na(ids) & nzchar(ids)]
+    # With mode None, a strategy explicitly clears selected taxa, but we do
+    # not query DuckDB or send a large set of choices on normal startup.
+    picker <- if (identical(mode, "none")) list(key = "none", nodes = NULL) else taxonomy_picker_data()
+    if (!restoring && identical(picker$key, picker_cache$ui_key)) return()
+    choices <- localignr_picker_empty_choices()
+    if (!is.null(picker$nodes)) {
+      resolved <- tryCatch(localignr_picker_resolve(ids, picker$nodes, taxonomy_index_for(row)),
+        error = function(e) {
+          showNotification(paste("Could not resolve saved TaxIDs:", conditionMessage(e)), type = "warning")
+          localignr_picker_resolve(ids, picker$nodes)
+        })
+      choices <- localignr_picker_selected_choices(picker$choices, resolved)
+      taxonomy_picker_status(sprintf("%s represented taxonomic nodes; %s mapped sequences.",
+        localignr_picker_format_count(nrow(picker$nodes)),
+        localignr_picker_format_count(picker$metadata$mapped_sequences)))
+    } else {
+      resolved <- localignr_picker_resolve(ids, data.frame(taxid = character()))
+      choices <- localignr_picker_selected_choices(choices, resolved)
+      taxonomy_picker_status(picker$error %||% if (identical(mode, "none")) "" else
+        "No taxonomy composition for this database.")
+    }
+    # Shiny includes the selected values in the first server response, up to
+    # maxOptions. Increase that limit only when necessary to restore a long
+    # saved list without truncating selections.
+    max_options <- max(50L, length(ids) + 10L)
+    options <- if (max_options > picker_cache$max_options) list(maxOptions = max_options) else list()
+    if (length(options)) picker_cache$max_options <- max_options
+    freezeReactiveValue(input, "taxonomy_search_ids")
+    updateSelectizeInput(session, "taxonomy_search_ids", choices = choices,
+      selected = ids, options = options, server = TRUE)
+    picker_cache$ui_key <- picker$key
+    if (restoring) picker_cache$last_restore <- restore$serial
+  }, ignoreNULL = FALSE, priority = -10)
+
+  taxonomy_picker_selection <- reactive({
+    picker <- taxonomy_picker_data()
+    if (!is.null(picker$error)) stop(picker$error)
+    if (is.null(picker$nodes)) stop("Select a taxonomy-aware local database.")
+    resolved <- localignr_picker_resolve(input$taxonomy_search_ids %||% character(),
+      picker$nodes, taxonomy_index_for(taxonomy_search_row()))
+    list(picker = picker, resolved = resolved)
+  })
+  output$taxonomy_filter_preview <- renderUI({
+    mode <- input$taxonomy_search_mode %||% "none"
+    if (identical(mode, "none")) return(NULL)
+    tryCatch({
+      restore <- taxonomy_restore_request()
+      if (!is.null(restore) && !identical(restore$serial, picker_cache$last_restore))
+        return(tags$small("Select the saved database to restore the filter, or choose None."))
+      if ("1" %in% (input$taxonomy_search_ids %||% character())) {
+        return(tags$small(
+          class = "text-danger",
+          paste(
+            "TaxID 1 cannot be used as a search filter.",
+            "Remove it or select None to search the entire database."
+          )
+        ))
+      }
+      s <- taxonomy_picker_selection()
+      if (!nrow(s$resolved)) return(tags$small("Select at least one taxon to preview the filter."))
+      p <- localignr_picker_filter_preview(s$picker$nodes, s$picker$metadata, s$resolved, mode)
+      fmt <- localignr_picker_format_count
+      tags$div(class = "well well-sm",
+        tags$strong(sprintf("Mapped sequences satisfying filter: %s / %s (%.2f%% of mapped)",
+          fmt(p$retained_mapped), fmt(p$mapped), 100 * p$retained_mapped / p$mapped)),
+        tags$br(), tags$small(sprintf("Total database: %s sequences. %s unresolved; excluded from this estimate. Native engine behavior for unresolved sequences may differ.",
+          fmt(p$total), fmt(p$unresolved))),
+        if (p$overlapping_taxa > 0L) tags$div(tags$small(sprintf(
+          "%d selected descendant clade(s) already covered by an ancestor; counted once.", p$overlapping_taxa))))
+    }, error = function(e) tags$small(class = "text-danger", conditionMessage(e)))
+  })
+  output$taxonomy_annotation_status <- renderText({
+    req(xml_current())
+    row <- result_db()
+    if (is.null(row)) return("No local annotation database associated with these results.")
+    paste("Annotation database:", row$name,
+          if (isTRUE(row$has_taxonomy)) paste("| Taxonomy snapshot:", row$taxonomy_snapshot) else "")
+  })
+  output$taxonomy_columns_ui <- renderUI({
+    cols <- grep("^taxon_", names(subject_meta()), value = TRUE)
+    if (!length(cols)) return(NULL)
+    checkboxGroupInput("taxonomy_result_columns", "Taxonomic columns",
+      choices = stats::setNames(cols, sub("^taxon_", "", cols)),
+      selected = intersect(c("taxon_id", "taxon_name"), cols), inline = TRUE)
+  })
+
   # ---- Alignment XML cache and current result state ----
   .cache <- new.env(parent = emptyenv())
  
@@ -317,7 +532,9 @@ server <- function(input, output, session) {
       aligner = input$aligner %||% "",
       program = input$program %||% "",
       db = input$db %||% "",
-      evalue = input$eval %||% ""
+      evalue = input$eval %||% "",
+      taxonomy_mode = input$taxonomy_search_mode %||% "none",
+      taxonomy_ids = if (identical(input$taxonomy_search_mode %||% "none", "none")) "" else input$taxonomy_search_ids %||% ""
     )
   })
   
@@ -327,6 +544,7 @@ server <- function(input, output, session) {
     last <- last_run_signature()
     
     if (!is.null(last) && !identical(sig, last)) {
+      result_search_scope(NULL)
       xml_current(NULL)
       logf("[RUN] Cleared stale alignment results after input change")
     }
@@ -406,18 +624,23 @@ server <- function(input, output, session) {
     )
 #    cat("[debug] 8. db_res: path=", db_res$db_path, " backend=", db_res$backend, " remote=", db_res$remote, "\n")
 
+    filter <- collect_taxonomy_search(db_res)
+    params$taxonomy_filter <- filter
+
     logf("[RUN] aligner=%s program=%s db=%s evalue=%s", aligner, prog, input$db, evalue)
 #    cat("[debug] 9. past logf\n")
 
     file_sig <- make_query_signature(input, use_upload = use_upload())
 #    cat("[debug] 10. file_sig computed (len=", nchar(file_sig), ")\n")
 
-    key <- digest::digest(list(aligner, prog, input$db, evalue, file_sig, params))
+    key <- digest::digest(list(aligner, prog, db_res$db_path, input$db, evalue, file_sig, params))
 #    cat("[debug] 11. cache key=", key, "\n")
 
     if (exists(key, envir = .cache, inherits = FALSE)) {
 #      cat("[debug] 12. CACHE HIT -- returning cached result\n")
       xml <- get(key, envir = .cache, inherits = FALSE)
+      result_db(selected_annotation_db())
+      result_search_scope(list(filter=filter))
       xml_current(xml)
       last_run_signature(current_run_signature())
       save_current_preferences(params)
@@ -445,6 +668,8 @@ server <- function(input, output, session) {
 
     assign(key, xml, envir = .cache)
 
+    result_db(selected_annotation_db())
+    result_search_scope(list(filter=filter))
     xml_current(xml)
     last_run_signature(current_run_signature())
     save_current_preferences(params)
@@ -458,7 +683,7 @@ server <- function(input, output, session) {
   
   # ---- Apply uploaded search strategy after dynamic UI updates ----
   observeEvent(
-    list(input$aligner, input$aligner_preset),
+    list(input$aligner, input$aligner_preset, pending_strategy()),
     {
       # restore user parameters
       if (isTRUE(restoring_preferences())) {
@@ -498,10 +723,11 @@ server <- function(input, output, session) {
       )
       
       params <- strategy$parameters %||% list()
+      restore_taxonomy_search(params, strategy$database, strategy$aligner)
       
       session$onFlushed(function() {
         session$onFlushed(function() {
-          restored_param_values(params)          
+          restored_param_values(params)
           pending_strategy(NULL)
           showNotification("Search strategy loaded.", type = "message")
         }, once = TRUE)
@@ -520,6 +746,9 @@ server <- function(input, output, session) {
     )
     
     xml <- XML::xmlParse(input$blast_xml$datapath, useInternalNodes = TRUE)
+    result_db(if (isTRUE(input$xml_use_selected_db)) selected_annotation_db() else NULL)
+    result_search_scope(NULL)
+    last_run_signature(NULL)
     xml_current(xml)
   })
   
@@ -553,9 +782,251 @@ server <- function(input, output, session) {
     )
     on.exit(shinybusy::remove_modal_spinner(), add = TRUE)
 
-    render_alignment_results_dt(df = df, subject_meta = subject_meta())
+    render_alignment_results_dt(df = df, subject_meta = subject_meta(),
+                                taxonomy_columns = input$taxonomy_result_columns %||% character())
   })
  
+  # ---- Exploratory taxonomy summaries (never mutate parsedresults()) ----
+  taxonomy_summary_rows <- reactive({
+    req(xml_current())
+    rows <- localignr_taxonomy_summary_rows(parsedresults(), subject_meta(), xml_current())
+    validate(need("taxon_id" %in% names(rows), "No taxonomy annotations available for these results."))
+    validate(need(nrow(rows) > 0L, "No returned alignments."))
+    rows
+  })
+  output$taxonomy_summary_status <- renderUI({
+    rows <- taxonomy_summary_rows()
+    known <- !is.na(rows$taxon_id) & nzchar(rows$taxon_id)
+    tags$p(sprintf("Resolved taxonomy: %d of %d HSPs. Distinct-taxa counts exclude unresolved TaxIDs.",
+                   sum(known), nrow(rows)))
+  })
+  output$taxonomy_summary_query_ui <- renderUI({
+    rows <- taxonomy_summary_rows()
+    queries <- rows[!duplicated(rows$query_iteration), c("query_iteration", "query_ID"), drop = FALSE]
+    labels <- paste0("Query ", queries$query_iteration, ": ", queries$query_ID)
+    selectInput("taxonomy_summary_query", "Query (only queries with returned HSPs)",
+                choices = c("All queries" = "all", stats::setNames(as.character(queries$query_iteration), labels)))
+  })
+  taxonomy_scoped_rows <- reactive({
+    rows <- taxonomy_summary_rows()
+    choice <- input$taxonomy_summary_query %||% "all"
+    if (identical(choice, "all")) return(rows)
+    rows[as.character(rows$query_iteration) == choice, , drop = FALSE]
+  })
+  # Treemap database context follows completed results, otherwise the live selection.
+  treemap_db_row <- reactive({
+    if (!is.null(xml_current())) result_db() else selected_annotation_db()
+  })
+  treemap_db_data <- reactive({
+    row <- treemap_db_row()
+    validate(need(!is.null(row) && isTRUE(row$has_taxonomy), "Select a taxonomy-aware local database."))
+    tryCatch({
+      comp <- localignr_composition_connect(row$taxonomy_map_path, row$taxonomy_dir)
+      on.exit(localignr_taxonomy_db_close(comp), add=TRUE)
+      list(nodes=localignr_composition_get(comp), metadata=comp$metadata, name=row$name)
+    }, error=function(e) validate(need(FALSE, conditionMessage(e))))
+  })
+  treemap_comparison_data <- reactive({
+    d <- treemap_db_data()
+    scope <- if (!is.null(xml_current())) result_search_scope() else NULL
+    filtered <- !is.null(scope) && !is.null(scope$filter)
+    use_eligible <- filtered && identical(input$taxonomy_treemap_baseline %||% "eligible", "eligible")
+    if (use_eligible) d$nodes <- localignr_treemap_eligible(d$nodes, scope$filter)
+    d$eligible <- use_eligible
+    d$filtered <- filtered
+    d$unknown <- !is.null(xml_current()) && is.null(scope)
+    d$filter <- if(filtered) scope$filter else NULL
+    d
+  })
+  treemap_db_paths <- reactive(localignr_treemap_paths(treemap_comparison_data()$nodes))
+  treemap_hit_data <- reactive({
+    rows <- localignr_taxonomy_units(taxonomy_scoped_rows(), "subjects")
+    ids <- as.character(rows$taxon_id)
+    ids <- ids[!is.na(ids) & nzchar(ids)]
+    validate(need(length(ids)>0L, "No taxonomically resolved alignment hits."))
+    list(nodes=localignr_composition_counts(ids,taxonomy_index_for(result_db())),
+      mapped=length(ids), unresolved=nrow(rows)-length(ids))
+  })
+  treemap_hit_paths <- reactive(localignr_treemap_paths(treemap_hit_data()$nodes))
+  output$taxonomy_treemap_hit_status <- renderText({
+    h <- treemap_hit_data()
+    sprintf("%s unique mapped hits; %s unresolved hits excluded.",
+      format(h$mapped,big.mark=","),format(h$unresolved,big.mark=","))
+  })
+  output$taxonomy_treemap_status <- renderUI({
+    d <- treemap_comparison_data()
+    fmt <- function(x) format(x,big.mark=",",scientific=FALSE,trim=TRUE)
+    tags$div(
+      tags$p(sprintf("%s: %s mapped of %s total sequences; %s unresolved excluded from tiles.",
+        d$name, fmt(d$metadata$mapped_sequences), fmt(d$metadata$total_sequences), fmt(d$metadata$unresolved_sequences))),
+      tags$p(if(d$eligible) sprintf("Eligible mapped baseline: %s sequences (%s TaxIDs: %s).",
+        fmt(sum(d$nodes$direct_sequence_count)), d$filter$mode, paste(d$filter$ids,collapse=", "))
+        else if(d$unknown) "Full database baseline: imported XML has unknown search-filter provenance."
+        else if(d$filtered) "Full database baseline selected; search was taxonomy-filtered."
+        else "Full database baseline; no recorded taxonomy filter."))
+  })
+  treemap_parent_choices <- reactive({
+    n <- treemap_db_data()$nodes
+    stats::setNames(n$taxid, sprintf("%s (%s; TaxID %s)",n$name,n$rank,n$taxid))
+  })
+  treemap_select_parent <- function(id) {
+    choices <- treemap_parent_choices()
+    updateSelectizeInput(session,"taxonomy_treemap_parent",choices=choices,
+      selected=if(id %in% choices) id else "1",server=TRUE)
+  }
+  observeEvent({
+    req(identical(input$main_tabs,"Taxonomy"))
+    treemap_parent_choices()
+  }, {
+    treemap_select_parent(isolate(input$taxonomy_treemap_parent %||% "1"))
+  })
+  observeEvent(input$taxonomy_treemap_reset, treemap_select_parent("1"))
+  treemap_tiles <- function(d,paths) {
+    metric <- input$taxonomy_treemap_metric %||% "sequences"
+    localignr_treemap_layout(localignr_treemap_groups(d$nodes,
+      localignr_treemap_units(d$nodes,metric), input$taxonomy_treemap_parent %||% "1",
+      input$taxonomy_treemap_outer %||% "class", input$taxonomy_treemap_inner %||% "none", paths))
+  }
+  treemap_db_tiles <- reactive(treemap_tiles(treemap_comparison_data(),treemap_db_paths()))
+  treemap_hit_tiles <- reactive(treemap_tiles(treemap_hit_data(),treemap_hit_paths()))
+  output$taxonomy_treemap_db <- renderPlot(localignr_treemap_plot(treemap_db_tiles()))
+  output$taxonomy_treemap_hits <- renderPlot(localignr_treemap_plot(treemap_hit_tiles()))
+  treemap_detail <- function(tiles, point) {
+    t <- localignr_treemap_at(tiles,point)
+    if(is.null(t)) return("Hover over a tile to inspect it.")
+    sprintf("%s%s | TaxID %s | %s units (%.2f%% of displayed units)",t$outer_name,
+      if(nzchar(t$inner_name)) paste0(" / ",t$inner_name) else "",
+      if(nzchar(t$inner)) t$inner else if(nzchar(t$outer)) t$outer else "unassigned",
+      format(t$count,big.mark=","),100*t$count/sum(tiles$count))
+  }
+  output$taxonomy_treemap_db_detail <- renderText(treemap_detail(treemap_db_tiles(),input$taxonomy_treemap_db_hover))
+  output$taxonomy_treemap_hits_detail <- renderText(treemap_detail(treemap_hit_tiles(),input$taxonomy_treemap_hits_hover))
+  treemap_zoom <- function(tiles, point) {
+    t <- localignr_treemap_at(tiles,point)
+    if(is.null(t)) return()
+    id <- if(nzchar(t$inner)) t$inner else t$outer
+    if(nzchar(id) && id %in% treemap_db_data()$nodes$taxid)
+      treemap_select_parent(id)
+  }
+  observeEvent(input$taxonomy_treemap_db_click,treemap_zoom(treemap_db_tiles(),input$taxonomy_treemap_db_click))
+  observeEvent(input$taxonomy_treemap_hits_click,treemap_zoom(treemap_hit_tiles(),input$taxonomy_treemap_hits_click))
+  taxonomy_rank_summary <- reactive({
+    localignr_taxonomy_rank_summary(taxonomy_scoped_rows(), input$taxonomy_summary_rank %||% "class",
+                                    taxonomy_tree_paths(), taxonomy_index_for(result_db()),
+                                    input$taxonomy_summary_unit %||% "subjects")
+  })
+  output$taxonomy_summary_table <- renderDT({
+    out <- taxonomy_rank_summary()
+    out$percent <- round(out$percent, 2)
+    DT::datatable(out[c("group", "label", "count", "percent")], rownames = FALSE, escape = TRUE,
+                  colnames = c("TaxID", "Taxon", "Count", "%"), selection = "none")
+  })
+  output$taxonomy_summary_plot <- renderPlot({
+    out <- taxonomy_rank_summary()
+    validate(need(nrow(out) > 0L, "No countable taxa for this selection."))
+    top <- input$taxonomy_summary_top %||% 15L
+    req(is.finite(top))
+    top <- max(1L, min(25L, as.integer(top)))
+    out <- head(out, top)
+    labels <- abbreviate(paste0(out$label, ifelse(out$group == "", "", paste0(" [", out$group, "]"))),
+                         minlength = 34, strict = TRUE)
+    old <- graphics::par(mar = c(4, 13, 2, 1)); on.exit(graphics::par(old))
+    graphics::barplot(rev(out$count), names.arg = rev(labels), horiz = TRUE, las = 1,
+                      col = "steelblue", border = NA, xlab = "Count", cex.names = 0.75)
+  })
+  taxonomy_tree_paths <- reactive({
+    rows <- taxonomy_summary_rows()
+    index <- taxonomy_index_for(result_db())
+    req(!is.null(index))
+    localignr_taxonomy_paths(rows$taxon_id, index)
+  })
+  output$taxonomy_tree_node_ui <- renderUI({
+    paths <- taxonomy_tree_paths()
+    index <- taxonomy_index_for(result_db())
+    ids <- unique(c("1", unlist(paths, use.names = FALSE)))
+    n <- localignr_taxonomy_get_nodes(ids, index)
+    labels <- paste0(n$name, " [", n$rank, "; ", ids, "]")
+    selectizeInput("taxonomy_tree_node", "Ancestral node", choices = stats::setNames(ids, labels),
+                   selected = "1", options = list(maxOptions = 100))
+  })
+  taxonomy_tree_summary <- reactive({
+    index <- taxonomy_index_for(result_db())
+    req(!is.null(index))
+    localignr_taxonomy_children_summary(taxonomy_scoped_rows(), taxonomy_tree_paths(),
+      input$taxonomy_tree_node %||% "1", index, input$taxonomy_summary_unit %||% "subjects")
+  })
+  output$taxonomy_tree_plot <- renderPlot({
+    out <- taxonomy_tree_summary()
+    validate(need(nrow(out) > 0L, "No countable hits below this node."))
+    index <- taxonomy_index_for(result_db())
+    node <- input$taxonomy_tree_node %||% "1"
+    parent <- localignr_taxonomy_get_nodes(node, index)$name
+    shown <- head(out, 12L)
+    y <- rev(seq_len(nrow(shown)))
+    old <- graphics::par(mar = c(1, 1, 3, 1)); on.exit(graphics::par(old))
+    graphics::plot.new()
+    graphics::plot.window(xlim = c(0, 1), ylim = c(0, max(y) + 1))
+    graphics::title(main = paste0("Immediate children (", nrow(shown), " of ", nrow(out), ")"))
+    graphics::text(0.02, mean(y), labels = abbreviate(paste0(parent, " [", node, "]"), 22), adj = 0, cex = 0.8)
+    graphics::segments(0.28, mean(y), 0.38, mean(y), col = "gray50")
+    graphics::segments(0.38, min(y), 0.38, max(y), col = "gray50")
+    graphics::segments(0.38, y, 0.48, y, col = "gray50")
+    graphics::points(rep(0.48, length(y)), y, pch = 19, col = "steelblue")
+    graphics::text(0.50, y, labels = paste0(abbreviate(shown$name, 27), " (", shown$count, ")"), adj = 0, cex = 0.8)
+  })
+  output$taxonomy_tree_table <- renderDT({
+    out <- taxonomy_tree_summary()
+    DT::datatable(out[c("node", "name", "rank", "count")], rownames = FALSE, escape = TRUE,
+                  colnames = c("TaxID / category", "Child taxon", "Rank", "Count"), selection = "none")
+  })
+  output$taxonomy_subset_group_ui <- renderUI({
+    rows <- taxonomy_scoped_rows()
+    req(nrow(rows) > 0L)
+    keys <- unique(localignr_taxonomy_group(rows, input$taxonomy_summary_rank %||% "class",
+      taxonomy_tree_paths(), taxonomy_index_for(result_db())))
+    labels <- localignr_taxonomy_group_labels(keys, taxonomy_index_for(result_db()))
+    labels <- paste0(labels, ifelse(keys == "", "", paste0(" [", keys, "]")))
+    ord <- order(labels); keys <- keys[ord]; labels <- labels[ord]
+    selectInput("taxonomy_subset_group", "Rank group", choices = c("All groups" = "all",
+      stats::setNames(paste0("group:", keys), labels)))
+  })
+  taxonomy_subset_rows <- reactive({
+    rows <- taxonomy_scoped_rows()
+    choice <- input$taxonomy_subset_group %||% "all"
+    if (identical(choice, "all")) return(rows)
+    keys <- localignr_taxonomy_group(rows, input$taxonomy_summary_rank %||% "class",
+      taxonomy_tree_paths(), taxonomy_index_for(result_db()))
+    rows[paste0("group:", keys) == choice, , drop = FALSE]
+  })
+  output$taxonomy_subset_table <- renderDT({
+    rows <- taxonomy_subset_rows()
+    cols <- intersect(c("xml_row", "query_iteration", "query_ID", "hit_ID", "bitscore", "eval", "taxon_id", "taxon_name",
+                        paste0("taxon_", input$taxonomy_summary_rank %||% "class")), names(rows))
+    DT::datatable(rows[cols], rownames = FALSE, escape = TRUE, selection = "single", filter = "top")
+  })
+  output$taxonomy_subset_alignment <- renderText({
+    rows <- taxonomy_subset_rows()
+    sel <- input$taxonomy_subset_table_rows_selected
+    req(length(sel) == 1L, sel >= 1L, sel <= nrow(rows))
+    render_alignment_for_row(xml_doc = xml_current(), row_index = rows$xml_row[sel], width = 40)
+  })
+  output$download_taxonomy_summary <- downloadHandler(
+    filename = function() "taxonomy_rank_summary.tsv",
+    content = function(file) {
+      out <- taxonomy_rank_summary()
+      out$rank <- rep(input$taxonomy_summary_rank %||% "class", nrow(out))
+      out$counting_unit <- rep(input$taxonomy_summary_unit %||% "subjects", nrow(out))
+      out$query_scope <- rep(if (identical(input$taxonomy_summary_query %||% "all", "all")) "All queries" else
+        paste0("Query ", input$taxonomy_summary_query, ": ", paste(unique(taxonomy_scoped_rows()$query_ID), collapse = "; ")), nrow(out))
+      out$database <- rep(result_db()$name, nrow(out))
+      out$taxonomy_snapshot <- rep(result_db()$taxonomy_snapshot, nrow(out))
+      utils::write.table(out, file, sep = "\t", quote = TRUE, row.names = FALSE, na = "")
+    })
+  output$download_taxonomy_subset <- downloadHandler(
+    filename = function() "taxonomy_matching_hsps.tsv",
+    content = function(file) utils::write.table(taxonomy_subset_rows(), file, sep = "\t",
+                                               quote = TRUE, row.names = FALSE, na = ""))
+
   # ---- Clicked row summary ----
   output$clicked <- renderTable({
     sel <- input$alignmentResults_rows_selected
@@ -637,6 +1108,12 @@ server <- function(input, output, session) {
         program = program
       )
 
+      if (!identical(input$taxonomy_search_mode %||% "none", "none")) {
+        params$taxonomy_filter <- collect_taxonomy_search(resolve_db_selection(
+          input$db, db_registry(), program, aligner))
+      }
+      # Do not export machine-specific taxonomy paths.
+      if (!is.null(params$taxonomy_filter)) params$taxonomy_filter$directory <- NULL
       strategy <- build_search_strategy(
         input = input,
         params = params
@@ -673,6 +1150,10 @@ server <- function(input, output, session) {
         program = input$program
       )
 
+      if (!identical(input$taxonomy_search_mode %||% "none", "none")) {
+        params$taxonomy_filter <- collect_taxonomy_search(resolve_db_selection(
+          input$db, db_registry(), input$program, toupper(input$aligner)))
+      }
       reg <- db_registry()
 
       db_row <- reg[
@@ -759,17 +1240,30 @@ server <- function(input, output, session) {
   }, ignoreInit = TRUE)
   
   observeEvent(input$make_run, {
-    run_makeseqdb_and_register(
-      input = input,
-      cfg = cfg,
-      db_registry = db_registry,
-      allowed_db_fun = function(program) allowed_db_choices(program, aligner = "BLAST"),
-      session = session,
-      append_log = append_make_log
-    )
-    
-    rm(list = ls(envir = metadata_cache), envir = metadata_cache)
-    logf("[META] Metadata cache cleared after DB registration")
+    make_log("")
+    tryCatch({
+      taxonomy <- localignr_taxonomy_build_input(input)
+      if (!is.null(taxonomy)) {
+        append_make_log("[taxonomy] Assignment method: %s", taxonomy$method)
+        append_make_log("[taxonomy] Checking shared NCBI resources; first use may require downloads.")
+      }
+      run_makeseqdb_and_register(
+        input = input,
+        cfg = cfg,
+        db_registry = db_registry,
+        allowed_db_fun = function(program) allowed_db_choices(program, aligner = "BLAST"),
+        session = session,
+        append_log = append_make_log,
+        taxonomy = taxonomy
+      )
+      rm(list = ls(envir = metadata_cache), envir = metadata_cache)
+      logf("[META] Metadata cache cleared after DB registration")
+    }, error = function(e) {
+      msg <- conditionMessage(e)
+      if (!nzchar(msg)) msg <- "Database construction failed. Check inputs and build log."
+      append_make_log("[error] %s", msg)
+      showNotification(msg, type = "error", duration = 10)
+    })
   })
   
   # ---- Load search strategy from JSON ----

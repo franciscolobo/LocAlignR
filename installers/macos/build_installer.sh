@@ -10,7 +10,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/payload"
 
 # Info.plist
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+APP_VERSION="$(awk '/^Version:/ {print $2; exit}' "$ROOT/DESCRIPTION")"
+[[ "$APP_VERSION" == "$(sed -n 's/^APP_VERSION="\([^"]*\)"$/\1/p' "$MACOS_DIR/payload/install.sh")" ]] || { echo "Installer and DESCRIPTION versions differ" >&2; exit 1; }
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -22,9 +24,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>org.localignr.installer</string>
     <key>CFBundleVersion</key>
-    <string>0.2.1</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.1</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -56,7 +58,7 @@ SH
 chmod +x "$APP/Contents/MacOS/LocAlignRInstaller"
 
 # Payload
-cp -R "$MACOS_DIR/payload/"* "$APP/Contents/Resources/payload/"
+cp "$MACOS_DIR/payload/install.sh" "$APP/Contents/Resources/payload/install.sh"
 chmod +x "$APP/Contents/Resources/payload/install.sh"
 
 # Zip

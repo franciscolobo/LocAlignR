@@ -1,6 +1,6 @@
 {% set name = "r-localignr" %}
-{% set version = "0.2.1" %}
-{% set build = 4 %}
+{% set version = "0.3.0" %}
+{% set build = 2 %}
 
 package:
   name: {{ name|lower }}
@@ -29,6 +29,8 @@ requirements:
     - r-yaml
     - r-processx
     - r-digest
+    - r-dbi
+    - r-duckdb
     - r-htmltools
     - r-htmlwidgets
     - r-openxlsx
@@ -52,6 +54,8 @@ requirements:
     - r-yaml
     - r-processx
     - r-digest
+    - r-dbi
+    - r-duckdb
     - r-htmltools
     - r-htmlwidgets
     - r-openxlsx
@@ -71,6 +75,10 @@ test:
       "library('LocAlignR');
       stopifnot(as.character(packageVersion('LocAlignR')) == '{{ version }}');
       stopifnot(is.function(LocAlignR::run_app))"
+    - >-
+      $R --vanilla -e
+      "source(system.file('scripts/check_taxonomy_install.R', package='LocAlignR', mustWork=TRUE))"
+    - blastdbcmd -version
     - blastp -version
     - blastn -version
     - blastx -version

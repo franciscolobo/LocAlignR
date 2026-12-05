@@ -68,6 +68,32 @@ panel_run_aligner <- function() {
           choices = c("Mlig_core_nt", "Mlig_core_aa", "nt", "nr")
         ),
         
+        uiOutput("taxonomy_search_status"),
+        conditionalPanel(
+          "output.taxonomy_search_available || (input.taxonomy_search_mode && input.taxonomy_search_mode != 'none')",
+          selectInput("taxonomy_search_mode", "Taxonomy filter:",
+                      choices = c("None" = "none", "Include taxa" = "include", "Exclude taxa" = "exclude")),
+          conditionalPanel(
+            "input.taxonomy_search_mode != 'none'",
+            selectizeInput(
+              "taxonomy_search_ids", "Select taxa:", choices = NULL,
+              multiple = TRUE,
+              options = list(
+                placeholder = "Search by name, synonym or NCBI TaxID",
+                maxOptions = 50L,
+                plugins = list("remove_button"),
+                create = FALSE,
+                searchField = c("scientific", "value", "aliases"),
+                searchConjunction = "and",
+                loadThrottle = 300L
+              )
+            ),
+            helpText("Only represented taxa and their ancestors are searchable. Counts include descendant sequences."),
+            textOutput("taxonomy_picker_status"),
+            uiOutput("taxonomy_filter_preview")
+          )
+        ),
+
         textInput(
           "eval",
           "e-value:",

@@ -1,7 +1,7 @@
 Package: LocAlignR
 Type: Package
 Title: Local Sequence Alignment via Shiny
-Version: 0.2.1
+Version: 0.3.0
 Authors@R: c(
     person("Francisco", "Pereira Lobo", role = c("aut", "cre"),
            email = "franciscolobo@gmail.com")
@@ -32,8 +32,10 @@ Imports:
     later,
     promises,
     httpuv,
-    rlang
+    rlang,
+    DBI
 Suggests:
     pkgload,
+    duckdb,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
