@@ -20,7 +20,7 @@ See [Windows BUILD.md](../installers/windows/BUILD.md). The manual **Build Windo
 
 ## macOS installer
 
-On macOS, run `zsh installers/macos/build_installer.sh` from the repository root. It creates the script-based installer app and the two ZIP filenames in `installers/macos/dist/`. Both ZIPs package the same script-based app; its bootstrap selects the target architecture at installation time. The current installer resolves the standard Conda package by name rather than pinning the version. Verify the installed version during release testing.
+On macOS, run `zsh installers/macos/build_installer.sh` from the repository root. It creates the script-based installer app and the two ZIP filenames in `installers/macos/dist/`. For 0.3.0, the current build script still names the generated archives 0.2.1; rename the final ZIPs to 0.3.0 after verifying the internal app version. Both ZIPs package the same script-based app; its bootstrap selects the target architecture at installation time. The current installer pins the standard Conda package version to 0.3.0, but does not pin its build number. The Windows installer likewise pins the Windows package version but not its build number. Verify the installed version during release testing.
 
 ## Release procedure
 

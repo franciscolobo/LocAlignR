@@ -4,7 +4,7 @@
 
 Use the Windows x86-64 installer from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). Windows 10 version 1809 or later and Windows 11 are the intended targets. Internet access and sufficient local disk space are required. The installer runs without elevation, subject to local IT policy.
 
-The installer creates `%LOCALAPPDATA%\LocAlignR\envs\localignr`, reuses Conda when available or installs private Miniforge under the application directory, installs `r-localignr-windows=0.2.1`, and provisions official BLAST+ 2.17.0 and DIAMOND 2.2.8 directly from upstream. The optional curated database is downloaded and formatted separately. The installer verifies upstream archive checksums.
+The installer creates `%LOCALAPPDATA%\LocAlignR\envs\localignr`, reuses Conda when available or installs private Miniforge under the application directory, installs `r-localignr-windows=0.3.0`, and provisions official BLAST+ 2.17.0 and DIAMOND 2.2.8 directly from upstream. The installer uses R 4.5 and installs checksum-pinned CRAN DuckDB 2.0.1 separately from Conda. Taxonomy-aware Swiss-Prot provisioning is mandatory: choose a database parent outside the application directory (default `%LOCALAPPDATA%\LocAlignR-databases`). The installer verifies the curated archive checksum, prepares NCBI taxonomy mappings, builds and validates both indexes, and registers them. Existing custom databases are preserved; a repeat installation can create a new database destination. Close LocAlignR before installation or upgrade.
 
 ### Verify and launch
 
@@ -13,11 +13,15 @@ Open LocAlignR using its Start menu entry or optional desktop shortcut. The Diag
 To verify the downloaded installer checksum in PowerShell, from the extracted download directory:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -Path .\LocAlignR-0.2.1-Windows-x86_64-Setup.exe
+Get-FileHash -Algorithm SHA256 -Path .\LocAlignR-0.3.0-Windows-x86_64-Setup.exe
 Get-Content .\SHA256SUMS.txt
 ```
 
 Compare the hashes for the same filename. A checksum does not substitute for a trusted signature. The current installer is unsigned; on managed machines, request IT approval if SmartScreen blocks it. Do not disable security protections.
+
+### Installation troubleshooting
+
+If installation fails, keep the complete Setup log and identify the failing stage before retrying. Release 0.3.0 sets a process-local initial BLAST LMDB mapping of 512 MiB for curated indexing, then restores the prior environment value. No manual environment configuration is normally required. Do not disable endpoint security or delete existing databases. Older dedicated runtimes containing Conda-managed BLAST or DuckDB may be rejected by the installer; preserve the registry and databases and consult the installation log before replacing a runtime.
 
 ### Uninstall
 
@@ -48,9 +52,9 @@ R -e 'LocAlignR::run_app()'
 
 The package installs R, required R packages and alignment engines. The 0.3.0 package includes DBI and DuckDB for taxonomy support. Do not install the two LocAlignR Conda variants in the same environment.
 
-### Optional taxonomy-aware Swiss-Prot (0.3.0)
+### Optional taxonomy-aware Swiss-Prot (macOS/Linux)
 
-The macOS installer calls the shared provisioning script shipped with the installed R package. On Linux or for manual installation, use the same script from the activated environment:
+Swiss-Prot provisioning is optional on macOS and for manual Conda installations, but mandatory in the Windows installer. The macOS installer calls the shared provisioning script shipped with the installed R package. On Linux or for manual installation, use the same script from the activated environment:
 
 ```bash
 Rscript --vanilla -e 'source(system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE))'
