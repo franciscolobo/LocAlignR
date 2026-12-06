@@ -1,9 +1,7 @@
 name: Build and Upload Conda Package
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'  # Triggers on version tags like v0.1.2
+  # Release builds are explicitly initiated; tags must not publish packages.
   workflow_dispatch:
     inputs:
       version:
@@ -22,7 +20,7 @@ on:
       skip_upload:
         description: 'Skip upload (build only)'
         required: false
-        default: false
+        default: true
         type: boolean
 
 jobs:

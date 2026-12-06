@@ -2,7 +2,7 @@
 ; Production build. Set Development to 1 for isolated development testing.
 #define Development 0
 #define ForcePrivateConda 0
-#define AppVersion "0.3.0"
+#define AppVersion "0.4.0"
 #if ForcePrivateConda && !Development
   #error ForcePrivateConda is only for development builds.
 #endif
@@ -10,12 +10,12 @@
   #define AppTitle "LocAlignR (Upstream Download Test)"
   #define AppFolder "LocAlignR-upstream-test"
   #define AppIdentifier "LocAlignR-Windows-Upstream-Test"
-  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup-upstream-test"
+  #define OutputName "LocAlignR-0.4.0-Windows-x86_64-Setup-upstream-test"
 #else
   #define AppTitle "LocAlignR"
   #define AppFolder "LocAlignR"
   #define AppIdentifier "LocAlignR-Windows"
-  #define OutputName "LocAlignR-0.3.0-Windows-x86_64-Setup"
+  #define OutputName "LocAlignR-0.4.0-Windows-x86_64-Setup"
 #endif
 [Setup]
 AppId={#AppIdentifier}

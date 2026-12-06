@@ -9,7 +9,7 @@
 * using option ‘--no-manual’
 * checking for file ‘LocAlignR/DESCRIPTION’ ... OK
 * checking extension type ... Package
-* this is package ‘LocAlignR’ version ‘0.3.0’
+* this is package ‘LocAlignR’ version ‘0.4.0’
 * package encoding: UTF-8
 * checking package namespace information ... OK
 * checking package dependencies ... OK
@@ -39,7 +39,7 @@
 Namespaces in Imports field not imported from:
   ‘DBI’ ‘DT’ ‘Rcpp’ ‘XML’ ‘digest’ ‘dplyr’ ‘htmltools’ ‘htmlwidgets’
   ‘httpuv’ ‘jsonlite’ ‘later’ ‘openxlsx’ ‘plyr’ ‘processx’ ‘promises’
-  ‘rappdirs’ ‘rlang’ ‘shinyFiles’ ‘shinybusy’ ‘shinythemes’ ‘yaml’
+  ‘rlang’ ‘shinyFiles’ ‘shinybusy’ ‘shinythemes’ ‘yaml’
   All declared Imports should be used.
 * checking S3 generic/method consistency ... OK
 * checking replacement functions ... OK

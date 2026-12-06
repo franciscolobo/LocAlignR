@@ -124,3 +124,23 @@ test_that("positive substitutions are based on the supplied midline, not a guess
   m <- localignr_alignment_columns("MKV", "M+ ", "MRA", 1, 3, 1, 3, "blastp")
   expect_equal(m$columns$match_class, c("identity", "positive", "mismatch"))
 })
+
+test_that('signed translated frames orient native intervals without changing raw endpoints', {
+  for (program in c('blastn','blastp','blastx','tblastn','tblastx')) {
+    steps <- localignr_alignment_steps(program)
+    for (frame in c(-2,2)) for (descending in c(FALSE,TRUE)) {
+      q <- c(10,10+4*steps[1]-1); h <- c(20,20+4*steps[2]-1)
+      if(descending) { q <- rev(q); h <- rev(h) }
+      m <- localignr_alignment_columns('MAKT','MAKT','MAKT',q[1],q[2],h[1],h[2],program,frame,frame)
+      for (axis in 1:2) {
+        ends <- list(q,h)[[axis]]
+        expected <- if(steps[axis]==3) sort(ends,decreasing=frame<0) else ends
+        side <- c('query','subject')[axis]
+        expect_equal(m$columns[[paste0(side,'_start')]][1],expected[1])
+        expect_equal(tail(m$columns[[paste0(side,'_end')]],1),expected[2])
+      }
+    }
+  }
+  expect_equal(localignr_alignment_oriented(1021,1338,-1,TRUE)$from,1338)
+  expect_equal(localignr_alignment_oriented(1021,1338,-1,TRUE)$to,1021)
+})

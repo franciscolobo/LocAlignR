@@ -43,34 +43,34 @@ The following objects are masked from 'package:shiny':
 [REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
 [REGISTRY] config.yml: config.yml | exists=FALSE
 [REGISTRY] config.yml has 0 configured databases
-[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b9372fcbfe/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/localignr_test_config_255d694acd67/user_dbs.yml | exists=FALSE
 [REGISTRY] user_dbs.yml has 0 entries
 [REGISTRY] merged entries: 0
 [REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
 [REGISTRY] config.yml: config.yml | exists=FALSE
 [REGISTRY] config.yml has 0 configured databases
-[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b93431bfb48/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/localignr_test_config_255d38d85456/user_dbs.yml | exists=FALSE
 [REGISTRY] user_dbs.yml has 0 entries
 [REGISTRY] merged entries: 0
 [REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
 [REGISTRY] config.yml: config.yml | exists=FALSE
 [REGISTRY] config.yml has 0 configured databases
-[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b93535c604e/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/localignr_test_config_255d2d5f20bc/user_dbs.yml | exists=FALSE
 [REGISTRY] user_dbs.yml has 0 entries
 [REGISTRY] merged entries: 0
 [REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
 [REGISTRY] config.yml: config.yml | exists=TRUE
-[REGISTRY] config.yml db[1]: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/fake_nt_db
-[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b9379b98702/user_dbs.yml | exists=FALSE
+[REGISTRY] config.yml db[1]: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/fake_nt_db
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/localignr_test_config_255d2fdd4932/user_dbs.yml | exists=FALSE
 [REGISTRY] user_dbs.yml has 0 entries
 [REGISTRY] merged entries: 1
-[REGISTRY] registry: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/fake_nt_db (type=nucl, backend=blast)
+[REGISTRY] registry: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/fake_nt_db (type=nucl, backend=blast)
 duckdb is storing downloaded extensions and secrets under ~/.duckdb:
 i /Users/pereiralobof2/.duckdb
 This persists across sessions and is shared with the DuckDB CLI and other clients.
 i Run duckdb(shared_home = FALSE) to use a temporary directory instead.
 i See ?duckdb_storage for details and alternatives.
-Building persistent taxonomy: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/file15b9318a23ed/taxonomy.duckdb
+Building persistent taxonomy: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpVk4ja0/file255d1d7d9c41/taxonomy.duckdb
 Computing reference subtree counts (once per snapshot)
 duckdb is storing downloaded extensions and secrets under ~/.duckdb:
 i /Users/pereiralobof2/.duckdb
@@ -82,8 +82,8 @@ i /Users/pereiralobof2/.duckdb
 This persists across sessions and is shared with the DuckDB CLI and other clients.
 i Run duckdb(shared_home = FALSE) to use a temporary directory instead.
 i See ?duckdb_storage for details and alternatives.
-[ FAIL 0 | WARN 0 | SKIP 0 | PASS 1125 ]
+[ FAIL 0 | WARN 0 | SKIP 0 | PASS 1283 ]
 > 
 > proc.time()
    user  system elapsed 
-  7.634   1.536  10.840 
+  7.760   1.626  10.953 

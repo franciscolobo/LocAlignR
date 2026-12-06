@@ -1,6 +1,6 @@
 # Pairwise display only: no realignment or inferred substitution scores.
 localignr_pairwise_palette <- function(scheme, residues, classes) {
-  match_palette <- c(identity = '#CDEBDD', positive = '#FFE4A8', mismatch = '#F7CACA', gap = '#E5E7EB')
+  match_palette <- c(identity = '#CDEBDD', positive = '#FFE4A8', mismatch = '#F7CACA', gap = '#E5E7EB', 'masked identity' = '#D5DEE9')
   if (scheme == 'match') return(unname(match_palette[classes]))
   # Fixed residue groups, not context-dependent ClustalX consensus coloring.
   groups <- list(hydrophobic = 'AVILMFWY', polar = 'STNQ', basic = 'KRH', acidic = 'DE', special = 'CGP')
@@ -12,6 +12,7 @@ localignr_pairwise_palette <- function(scheme, residues, classes) {
   out <- rep('#FFFFFF', length(residues))
   for (i in seq_along(groups)) out[toupper(residues) %in% strsplit(groups[[i]], '', fixed=TRUE)[[1L]]] <- colors[i]
   out[residues == '-'] <- '#E5E7EB'
+  out[classes == 'masked identity'] <- '#D5DEE9'
   out
 }
 
@@ -29,7 +30,7 @@ localignr_pairwise_siblings <- function(index, row) {
 
 localignr_pairwise_text <- function(hsp, width=40L) {
   wrap_alignment_with_coords(hsp$qseq, hsp$mid, hsp$hseq, hsp$q_from, hsp$q_to,
-                             hsp$h_from, hsp$h_to, width=width, program=hsp$program)
+                             hsp$h_from, hsp$h_to, width=width, program=hsp$program, q_frame=hsp$q_frame, h_frame=hsp$h_frame)
 }
 
 localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
@@ -57,7 +58,7 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
   }
   if (scheme=='plain') return(fallback())
   model <- tryCatch(localignr_alignment_columns(hsp$qseq,hsp$mid,hsp$hseq,hsp$q_from,hsp$q_to,
-                    hsp$h_from,hsp$h_to,hsp$program), error=function(e) NULL)
+                    hsp$h_from,hsp$h_to,hsp$program,hsp$q_frame,hsp$h_frame), error=function(e) NULL)
   if (is.null(model)) return(fallback())
   cols <- model$columns
   # Avoid creating unbounded DOM nodes for unusually long genomic HSPs.
@@ -70,7 +71,7 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
   suffix <- function(x) sprintf(paste0('  %',cw,'s'),endpoint(x,TRUE))
   qcolors <- localignr_pairwise_palette(scheme,cols$query,cols$match_class)
   hcolors <- localignr_pairwise_palette(scheme,cols$subject,cols$match_class)
-  tooltip <- vapply(seq_len(nrow(cols)), function(i) paste0('Column ',i,' | Query ',cols$query[i],' (',coord(cols$query_start[i],cols$query_end[i]),') | Subject ',cols$subject[i],' (',coord(cols$subject_start[i],cols$subject_end[i]),') | ',cols$match_class[i]),character(1))
+  tooltip <- vapply(seq_len(nrow(cols)), function(i) paste0('Column ',i,' | Query ',cols$query[i],' (',coord(cols$query_start[i],cols$query_end[i]),') | Subject ',cols$subject[i],' (',coord(cols$subject_start[i],cols$subject_end[i]),') | ',cols$match_class[i], if(cols$match_class[i]=='masked identity') ' (midline supports identity; X preserved as reported)' else ''),character(1))
   residue <- function(i, side) t$span(style=paste0('background-color:',if(side=='query') qcolors[i] else hcolors[i],';color:#17212b;'),title=tooltip[i],cols[[side]][i])
   blocks <- lapply(seq(1L,nrow(cols),by=width),function(start) {
     ix <- start:min(start+width-1L,nrow(cols)); x <- cols[ix,,drop=FALSE]
@@ -89,6 +90,9 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
   })
   legend <- switch(scheme, match=c('identity','positive','mismatch','gap'),properties=c('hydrophobic','polar','basic','acidic','special','gap'),clustal=c('AILMFWV','KR','NQST','C','G','P','HY','DE','gap'))
   sample <- switch(scheme,match=rep('A',4),properties=c('A','S','K','D','G','-'),clustal=c('A','K','N','C','G','P','H','D','-'))
+  if (any(cols$match_class == "masked identity")) {
+    legend <- c(legend, "masked identity"); sample <- c(sample, "X")
+  }
   colors <- localignr_pairwise_palette(scheme,sample,legend)
   t$div(summary,
     if (!model$midline_valid) t$p('Midline missing or invalid; positive substitutions cannot be identified.'),

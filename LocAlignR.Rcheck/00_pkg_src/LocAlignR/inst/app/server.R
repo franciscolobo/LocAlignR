@@ -118,6 +118,7 @@ server <- function(input, output, session) {
       hr(), h4("Alignment architecture"),
       fluidRow(column(6,selectInput("pref_architecture_mode","Default view",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot"),selected=p$architecture_mode)),
                column(6,selectInput("pref_architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"),selected=p$architecture_color))),
+      selectInput("pref_architecture_emphasis","Default HSP display",c("Highlight selected"="highlight","All HSPs"="all","Selected only"="selected"),selected=p$architecture_emphasis),
       hr(), h4("Workspace"),
       checkboxInput("pref_auto_select","Automatically select best-scoring alignment for new results",p$auto_select),
       selectInput("pref_inspector","Default inspector tab",c("Pairwise alignment"="pairwise","HSP overview"="overview","Alignment architecture"="architecture"),selected=p$inspector),
@@ -132,6 +133,7 @@ server <- function(input, output, session) {
     shiny::updateSliderInput(session,"overview_limit",value=p$overview_limit)
     shiny::updateSelectInput(session,"architecture_mode",selected=p$architecture_mode)
     shiny::updateSelectInput(session,"architecture_color",selected=p$architecture_color)
+    shiny::updateSelectInput(session,"architecture_emphasis",selected=p$architecture_emphasis)
     shiny::updateTabsetPanel(session,"alignment_inspector",selected=p$inspector)
     session$sendCustomMessage("lar-display-split",p$split)
   }
@@ -158,7 +160,7 @@ server <- function(input, output, session) {
     persist_display(list(columns=as.character(unlist(lapply(1:4,function(i) input[[paste0("pref_columns_",i)]]))),
       page_size=as.integer(input$pref_page),bars=input$pref_bars,scheme=input$pref_scheme,width=input$pref_width,font=input$pref_font,
       overview_color=input$pref_overview_color,overview_sort=input$pref_overview_sort,overview_limit=input$pref_overview_limit,
-      overview_scope=input$pref_overview_scope,architecture_mode=input$pref_architecture_mode,architecture_color=input$pref_architecture_color,auto_select=input$pref_auto_select,inspector=input$pref_inspector,split=input$pref_split))
+      overview_scope=input$pref_overview_scope,architecture_mode=input$pref_architecture_mode,architecture_color=input$pref_architecture_color,architecture_emphasis=input$pref_architecture_emphasis,auto_select=input$pref_auto_select,inspector=input$pref_inspector,split=input$pref_split))
   })
   observeEvent(input$display_reset, {
     persist_display(localignr_display_defaults())
@@ -1281,7 +1283,7 @@ server <- function(input, output, session) {
     m <- architecture_data()
     if(!nrow(m$rows)) return(localignr_architecture_view(m,export=export))
     localignr_architecture_view(m,input$architecture_mode %||% "ribbons",
-      input$architecture_color %||% "identity",export=export)
+      input$architecture_color %||% "identity",export=export,emphasis=input$architecture_emphasis %||% "highlight")
   }
   output$alignment_architecture <- renderUI(architecture_view())
   output$architecture_export_ui <- renderUI({

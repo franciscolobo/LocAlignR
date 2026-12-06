@@ -25,7 +25,7 @@ localignr_navigation_page <- function(row, rows, page_size) {
 }
 localignr_navigation_column <- function(hsp, side, position) {
   if(length(side)!=1L || length(position)!=1L || !is.finite(position) || position!=floor(position) || position<1 || !side %in% c('query','subject')) return(NULL)
-  m <- tryCatch(localignr_alignment_columns(hsp$qseq,hsp$mid,hsp$hseq,hsp$q_from,hsp$q_to,hsp$h_from,hsp$h_to,hsp$program),error=function(e) NULL)
+  m <- tryCatch(localignr_alignment_columns(hsp$qseq,hsp$mid,hsp$hseq,hsp$q_from,hsp$q_to,hsp$h_from,hsp$h_to,hsp$program,hsp$q_frame,hsp$h_frame),error=function(e) NULL)
   if(is.null(m)) return(NULL)
   a <- m$columns[[paste0(side,'_start')]]; b <- m$columns[[paste0(side,'_end')]]
   i <- which(!is.na(a) & !is.na(b) & pmin(a,b)<=position & pmax(a,b)>=position)

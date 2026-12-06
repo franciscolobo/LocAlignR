@@ -95,7 +95,8 @@ main_tabs <- function() {
                       lar_toolbar_button("lar-architecture-export", "Export", "Download the current architecture or dot plot"))),
                   lar_toolbar_panel("lar-architecture-display",
                     selectInput("architecture_mode","View",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot")),
-                    selectInput("architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"))),
+                    selectInput("architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp")),
+                    selectInput("architecture_emphasis","HSP display",c("Highlight selected"="highlight","All HSPs"="all","Selected only"="selected"))),
                   lar_toolbar_panel("lar-architecture-export", uiOutput("architecture_export_ui"))),
                 uiOutput("alignment_architecture")))))
       )

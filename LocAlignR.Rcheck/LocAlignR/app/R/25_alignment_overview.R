@@ -25,7 +25,7 @@ localignr_overview_rows <- function(index, query, rows, meta = NULL) {
   len <- num('Hsp_align-len'); ident <- num('Hsp_identity')
   identity <- ifelse(is.finite(len) & len > 0 & is.finite(ident) & ident >= 0 & ident <= len, 100 * ident / len, NA_real_)
   frame <- num('Hsp_query-frame')
-  direction <- ifelse(q2 < q1 | (q1 == q2 & !is.na(frame) & frame < 0), -1L, 1L)
+  direction <- localignr_alignment_direction(q1,q2,frame,isTRUE(localignr_alignment_steps(index$program)[1L]==3L))
   taxon <- rep(NA_character_, length(rows))
   if (!is.null(meta) && all(c('id', 'taxon_phylum') %in% names(meta))) {
     taxon <- as.character(meta$taxon_phylum[localignr_match_subjects(id, meta$id)])

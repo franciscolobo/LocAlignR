@@ -1,7 +1,7 @@
 Package: LocAlignR
 Type: Package
 Title: Local Sequence Alignment via Shiny
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: c(
     person("Francisco", "Pereira Lobo", role = c("aut", "cre"),
            email = "franciscolobo@gmail.com")
@@ -11,12 +11,12 @@ Description: A cross-platform Shiny application for running local sequence
     local BLAST databases.
 License: MIT + file LICENSE
 Encoding: UTF-8
-Imports: shiny, rappdirs, shinythemes, DT, shinyFiles, shinybusy, XML,
-        plyr, dplyr, yaml, processx, digest, htmltools, htmlwidgets,
+Imports: shiny, shinythemes, DT, shinyFiles, shinybusy, XML, plyr,
+        dplyr, yaml, processx, digest, htmltools, htmlwidgets,
         openxlsx, jsonlite, Rcpp, later, promises, httpuv, rlang, DBI
 Suggests: pkgload, duckdb, rsvg, png, testthat (>= 3.0.0)
 Config/testthat/edition: 3
 NeedsCompilation: no
-Packaged: 2026-12-06 16:20:31 UTC; pereiralobof2
+Packaged: 2026-12-06 17:48:54 UTC; pereiralobof2
 Author: Francisco Pereira Lobo [aut, cre]
 Maintainer: Francisco Pereira Lobo <franciscolobo@gmail.com>

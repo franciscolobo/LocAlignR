@@ -1,3 +1,13 @@
+# LocAlignR 0.4.0 (development)
+
+- Added a resizable results workspace with synchronized HSP selection, previous/next hit navigation, configurable table columns and persistent display settings.
+- Added colored pairwise alignments, query-centric HSP overview, connecting ribbons and endpoint dot plots.
+- Added frame-aware coordinate interpretation for translated searches, midline-supported masked identity coloring and display modes for overlapping HSPs.
+- Added complete CSV/TSV exports, selected HSP plain text and FASTA, SVG and optional PDF/PNG graphics, and configurable offline HTML reports. Legacy HTML remains available.
+- Added compatible concatenated BLAST XML normalization and staged operation progress notifications.
+- Expanded regression and scientific integration testing; improved temporary-file cleanup and package compliance.
+- Detailed performance benchmarking is deferred to manuscript preparation. Platform installers and package recipes are pending release validation.
+
 # LocAlignR 0.3.0
 
 ## Taxonomy-aware alignment and database management
