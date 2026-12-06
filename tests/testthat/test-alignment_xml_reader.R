@@ -91,3 +91,17 @@ test_that('40 batches retain all 979 iterations in file order', {
   expect_identical(xml_reader_values(doc, '//Iteration_query-def'), paste0('query-', seq_len(979L)))
   expect_equal(nrow(parse_blast_xml_to_df(doc)), 0L)
 })
+
+test_that('XML batch progress counts completed batches', {
+  f <- xml_reader_file(c(xml_reader_batch(xml_reader_iteration(1,'first')),xml_reader_batch(xml_reader_iteration(1,'second'))))
+  on.exit(unlink(f))
+  seen <- integer()
+  doc <- localignr_read_alignment_xml(f,progress=function(stage,completed,total,detail) {
+    if (identical(stage,'Normalizing BLAST XML batches')) {
+      expect_equal(total,2L)
+      seen <<- c(seen,completed)
+    }
+  })
+  expect_equal(seen,0:2)
+  expect_length(XML::getNodeSet(doc,'//Iteration'),2L)
+})

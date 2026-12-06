@@ -6,7 +6,7 @@ localignr_xml_error <- function(message) {
                  class = c("localignr_xml_error", "error", "condition")))
 }
 
-localignr_read_alignment_xml <- function(path) {
+localignr_read_alignment_xml <- function(path, progress=NULL) {
   fail <- localignr_xml_error
   if (length(path) != 1L || is.na(path) || !file.exists(path) ||
       dir.exists(path) || is.na(file.size(path)) || file.size(path) == 0) {
@@ -28,6 +28,7 @@ localignr_read_alignment_xml <- function(path) {
   }
   # Fast path: retain ordinary documents exactly as parsed, without
   # renumbering (including the ordinary single-document DIAMOND case).
+  localignr_progress_emit(progress, "Reading and validating XML")
   ordinary <- tryCatch(parse(path), error = identity)
   if (!inherits(ordinary, "error")) {
     root(ordinary)
@@ -61,6 +62,7 @@ localignr_read_alignment_xml <- function(path) {
   first_children <- NULL
   merged_batches <- vector("list", length(starts))
   total <- 0L
+  localignr_progress_emit(progress, "Normalizing BLAST XML batches", 0L, length(starts))
   for (i in seq_along(starts)) {
     batch <- tryCatch(parse(paste(lines[starts[i]:ends[i]], collapse = "\n"), TRUE),
                       error = function(e) {
@@ -100,6 +102,7 @@ localignr_read_alignment_xml <- function(path) {
       if (!grepl(pattern, text)) fail("Cannot normalize BLAST iteration number.")
       sub(pattern, sprintf("<Iteration_iter-num>%d</Iteration_iter-num>", total), text)
     }, character(1))
+    localignr_progress_emit(progress, "Normalizing BLAST XML batches", i, length(starts))
   }
   # Reconstruct a single XML tree, retaining the order of root fields and
   # query iterations. The NCBI DTD is not needed by LocAlignR's XPath reader.
@@ -120,6 +123,7 @@ localignr_read_alignment_xml <- function(path) {
     }
     writeLines("</BlastOutput>", con, useBytes = TRUE)
   }, finally = close(con))
+  localignr_progress_emit(progress, "Validating normalized XML")
   result <- tryCatch(parse(merged), error = function(e) {
     fail(paste("Cannot parse normalized BLAST XML:", conditionMessage(e)))
   })

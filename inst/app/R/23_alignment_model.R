@@ -92,6 +92,15 @@ localignr_alignment_columns <- function(qseq, mid, hseq, q_from, q_to,
   cls <- ifelse(q == "-" | h == "-", "gap",
                 ifelse(toupper(q) == toupper(h), "identity",
                        ifelse(mid_valid & m == "+", "positive", "mismatch")))
+  # An X can be an unknown residue. Only label a masked identity when
+  # the protein midline explicitly supports the opposite known residue.
+  if (mid_valid && isTRUE(tolower(program) %in% c('blastp','blastx','tblastn','tblastx'))) {
+    uq <- toupper(q); uh <- toupper(h); um <- toupper(m)
+    known <- c(strsplit('ACDEFGHIKLMNPQRSTVWY', '')[[1L]], '*')
+    masked <- (uq == 'X' & uh %in% known & um == uh) |
+              (uh == 'X' & uq %in% known & um == uq)
+    cls[masked] <- 'masked identity'
+  }
   list(columns = data.frame(column = seq_len(n), query = q, midline = m, subject = h,
                             query_start = qa$start, query_end = qa$end,
                             subject_start = ha$start, subject_end = ha$end,

@@ -61,6 +61,7 @@ library(dplyr)
 dir.create(.test_session_config_dir, recursive = TRUE)
 
 for (.f in c(
+  "33_operation_progress.R",
   "00_utils.R",
   "01_metadata.R",
   "02_user_db_registry.R",
@@ -92,6 +93,8 @@ for (.f in c(
   "15_taxonomy_search.R",
   "16_taxonomy_annotation.R",
   "17_taxonomy_summary.R",
+  "18_curated_taxonomy.R",
+  "22_taxonomy_treemap.R",
   "90_diagnostics.R",
   "91_databases.R"
 )) {

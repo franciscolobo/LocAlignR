@@ -1,0 +1,89 @@
+
+R version 4.5.2 (2025-10-31) -- "[Not] Part in a Rumble"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: aarch64-apple-darwin20
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+> library(testthat)
+> library(LocAlignR)
+> 
+> test_check("LocAlignR")
+
+Attaching package: 'dplyr'
+
+The following objects are masked from 'package:stats':
+
+    filter, lag
+
+The following objects are masked from 'package:base':
+
+    intersect, setdiff, setequal, union
+
+[XML] Merged 2 BLAST XML documents (3 query iterations).
+[XML] Merged 40 BLAST XML documents (979 query iterations).
+[XML] Merged 2 BLAST XML documents (2 query iterations).
+
+Attaching package: 'DT'
+
+The following objects are masked from 'package:shiny':
+
+    dataTableOutput, renderDataTable
+
+[REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
+[REGISTRY] config.yml: config.yml | exists=FALSE
+[REGISTRY] config.yml has 0 configured databases
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b9372fcbfe/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml has 0 entries
+[REGISTRY] merged entries: 0
+[REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
+[REGISTRY] config.yml: config.yml | exists=FALSE
+[REGISTRY] config.yml has 0 configured databases
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b93431bfb48/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml has 0 entries
+[REGISTRY] merged entries: 0
+[REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
+[REGISTRY] config.yml: config.yml | exists=FALSE
+[REGISTRY] config.yml has 0 configured databases
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b93535c604e/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml has 0 entries
+[REGISTRY] merged entries: 0
+[REGISTRY] working dir: /Users/pereiralobof2/Projects/Erin/LocAlignR/LocAlignR.Rcheck/LocAlignR/app
+[REGISTRY] config.yml: config.yml | exists=TRUE
+[REGISTRY] config.yml db[1]: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/fake_nt_db
+[REGISTRY] user_dbs.yml: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/localignr_test_config_15b9379b98702/user_dbs.yml | exists=FALSE
+[REGISTRY] user_dbs.yml has 0 entries
+[REGISTRY] merged entries: 1
+[REGISTRY] registry: local_nt_db -> /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/fake_nt_db (type=nucl, backend=blast)
+duckdb is storing downloaded extensions and secrets under ~/.duckdb:
+i /Users/pereiralobof2/.duckdb
+This persists across sessions and is shared with the DuckDB CLI and other clients.
+i Run duckdb(shared_home = FALSE) to use a temporary directory instead.
+i See ?duckdb_storage for details and alternatives.
+Building persistent taxonomy: /var/folders/f4/hdd6_hrj4cngn2mts1r6fz7xrk1nms/T//RtmpFl5A7e/file15b9318a23ed/taxonomy.duckdb
+Computing reference subtree counts (once per snapshot)
+duckdb is storing downloaded extensions and secrets under ~/.duckdb:
+i /Users/pereiralobof2/.duckdb
+This persists across sessions and is shared with the DuckDB CLI and other clients.
+i Run duckdb(shared_home = FALSE) to use a temporary directory instead.
+i See ?duckdb_storage for details and alternatives.
+duckdb is storing downloaded extensions and secrets under ~/.duckdb:
+i /Users/pereiralobof2/.duckdb
+This persists across sessions and is shared with the DuckDB CLI and other clients.
+i Run duckdb(shared_home = FALSE) to use a temporary directory instead.
+i See ?duckdb_storage for details and alternatives.
+[ FAIL 0 | WARN 0 | SKIP 0 | PASS 1125 ]
+> 
+> proc.time()
+   user  system elapsed 
+  7.634   1.536  10.840 

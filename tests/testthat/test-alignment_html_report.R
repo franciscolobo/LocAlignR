@@ -50,3 +50,25 @@ test_that('offline report embeds scoped graphics, escaped metadata and precise s
   expect_false(grepl('data-xml-row="1"',text,fixed=TRUE))
   expect_error(localignr_write_enhanced_report(file,doc,df,meta,idx,scope='filtered',filtered=integer()),'No HSPs')
 })
+
+test_that('report progress reflects actual scoped illustration limits', {
+  doc <- .report_fixture(); idx <- localignr_alignment_index(doc)
+  df <- parse_blast_xml_to_df(doc)
+  file <- tempfile(fileext='.html'); on.exit(unlink(file))
+  events <- list()
+  localignr_write_enhanced_report(file,doc,df,empty_subject_meta(),idx,scope='all',
+    sections=c('table','overview','architecture','pairwise'),max_queries=1L,max_hits=1L,max_pairwise=2L,
+    progress=function(stage,completed,total,detail) {
+      events[[length(events)+1L]] <<- list(stage=stage,completed=completed,total=total)
+    })
+  final_count <- function(stage) {
+    x <- Filter(function(e) identical(e$stage,stage),events)
+    x[[length(x)]]$completed
+  }
+  expect_equal(final_count('Building results table'),4L)
+  expect_equal(final_count('Rendering HSP overviews'),1L)
+  expect_equal(final_count('Rendering alignment architecture'),1L)
+  expect_equal(final_count('Rendering pairwise alignments'),2L)
+  expect_identical(tail(events,1)[[1L]]$stage,'Writing standalone HTML document')
+  expect_true(file.exists(file))
+})

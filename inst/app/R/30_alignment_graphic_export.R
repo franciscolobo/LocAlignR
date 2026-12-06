@@ -68,8 +68,13 @@ localignr_graphic_download <- function(input, prefix, get_svg, stem) {
   format <- function() input[[paste0(prefix,'_format')]] %||% 'svg'
   shiny::downloadHandler(filename=function() paste0(stem(),'.',format()),
     content=function(file) {
-      tryCatch(localignr_write_graphic(get_svg(),file,format(),
-        input[[paste0(prefix,'_width')]] %||% 8,as.numeric(input[[paste0(prefix,'_dpi')]] %||% 300)),
+      tryCatch(localignr_with_operation("Exporting graphic",function(update) {
+        update("Preparing SVG graphic")
+        svg <- get_svg()
+        update(paste("Writing",toupper(format()),"graphic"))
+        localignr_write_graphic(svg,file,format(),
+          input[[paste0(prefix,'_width')]] %||% 8,as.numeric(input[[paste0(prefix,'_dpi')]] %||% 300))
+      }),
         error=function(e) {shiny::showNotification(conditionMessage(e),type='error'); stop(e)})
     },contentType=NULL)
 }
