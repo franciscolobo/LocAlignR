@@ -30,6 +30,7 @@ source("R/28_alignment_navigation.R")
 source("R/04_alignment_results.R")
 source("R/29_alignment_xml_reader.R")
 source("R/30_alignment_graphic_export.R")
+source("R/31_alignment_data_export.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
 source("R/07_makeseqdb.R")
@@ -592,8 +593,7 @@ server <- function(input, output, session) {
     req(xml_current())
     row <- result_db()
     if (is.null(row)) return("No local annotation database associated with these results.")
-    paste("Annotation database:", row$name,
-          if (isTRUE(row$has_taxonomy)) paste("| Taxonomy snapshot:", row$taxonomy_snapshot) else "")
+    paste("Annotation database:", row$name)
   })
 
   # ---- Alignment XML cache and current result state ----
@@ -1321,6 +1321,27 @@ server <- function(input, output, session) {
         localignr_pairwise_view(hsp,input$pairwise_scheme %||% "match",
                               input$pairwise_width %||% 40L,input$pairwise_font %||% 13L)),file=file)
     })
+
+  # ---- Selected HSP and full-table data exports ----
+  output$pairwise_text_download <- downloadHandler(
+    filename=function() "LocAlignR-selected-HSP.txt",
+    content=function(file) writeLines(localignr_hsp_plain_text(pairwise_hsp(), input$pairwise_width %||% 40L), file, useBytes=TRUE))
+  output$pairwise_aligned_fasta <- downloadHandler(
+    filename=function() "LocAlignR-aligned-HSP.fasta",
+    content=function(file) writeLines(localignr_hsp_fasta(pairwise_hsp()), file, useBytes=TRUE))
+  output$pairwise_ungapped_fasta <- downloadHandler(
+    filename=function() "LocAlignR-ungapped-HSP.fasta",
+    content=function(file) writeLines(localignr_hsp_fasta(pairwise_hsp(), ungapped=TRUE), file, useBytes=TRUE))
+  export_results_data <- reactive({
+    req(xml_current())
+    localignr_export_results(parsedresults(), alignment_index(), subject_meta())
+  })
+  output$download_results_csv <- downloadHandler(
+    filename=function() "LocAlignR-results.csv",
+    content=function(file) localignr_write_delimited(export_results_data(),file,sep=","))
+  output$download_results_tsv <- downloadHandler(
+    filename=function() "LocAlignR-results.tsv",
+    content=function(file) localignr_write_delimited(export_results_data(),file,sep="\t"))
 
   # ---- Download HTML report ----
   output$download_report <- downloadHandler(

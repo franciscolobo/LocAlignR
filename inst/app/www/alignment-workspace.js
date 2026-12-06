@@ -14,24 +14,33 @@
     var row = Number(el.getAttribute('data-xml-row'));
     if (Number.isSafeInteger(row) && row > 0 && window.Shiny) Shiny.setInputValue(name, row, {priority:'event'});
   }
-  function focusWorkspace(on) {
-    var w = byId('localignr-results-workspace'), b = byId('lar-focus-results');
-    if (!w || !b) return;
-    var main = w.closest('.col-sm-8');
-    if (!main || !main.parentElement) return;
-    main.parentElement.classList.toggle('lar-focus-row', on);
-    b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? 'Restore sidebar' : 'Expand workspace';
+  function toggleSidebar() {
+    var sidebar = byId('lar-global-sidebar'), b = byId('lar-focus-results');
+    if (!sidebar || !b) return;
+    var col = sidebar.closest('.col-sm-4');
+    if (!col || !col.parentElement) return;
+    var hidden = col.parentElement.classList.toggle('lar-focus-row');
+    var label = hidden ? 'Restore sidebar' : 'Hide sidebar';
+    b.setAttribute('aria-expanded', String(!hidden));
+    b.setAttribute('aria-label', label);
+    b.setAttribute('title', label);
     refreshTable();
   }
   document.addEventListener('click', function (e) {
-    var target = e.target.closest && e.target.closest('.lar-inspect-row,.lar-hsp-segment,.lar-architecture-hsp,#lar-focus-results,#lar-max-inspector');
+    var target = e.target.closest && e.target.closest('.lar-inspect-row,.lar-hsp-segment,.lar-architecture-hsp,#lar-focus-results,#lar-max-inspector,#lar-max-taxonomy');
     if (!target) return;
     if (target.classList.contains('lar-inspect-row') || target.classList.contains('lar-hsp-segment') || target.classList.contains('lar-architecture-hsp')) {
       e.preventDefault(); e.stopPropagation();
       send(target.classList.contains('lar-inspect-row') ? 'workspace_inspect' : target.classList.contains('lar-architecture-hsp') ? 'workspace_architecture_hsp' : 'workspace_overview_hsp', target);
     } else if (target.id === 'lar-focus-results') {
-      focusWorkspace(target.getAttribute('aria-pressed') !== 'true');
+      toggleSidebar();
+    } else if (target.id === 'lar-max-taxonomy') {
+      var tax = byId('lar-taxonomy-workspace');
+      if (!tax) return;
+      var expanded = tax.classList.toggle('lar-tax-maximized');
+      target.setAttribute('aria-pressed', String(expanded));
+      target.textContent = expanded ? 'Restore visualization' : 'Maximize visualization';
+      refreshTable();
     } else {
       var split = byId('lar-results-split');
       if (!split) return;
@@ -90,13 +99,9 @@
       setSplit(e.key==='Home'?0:e.key==='End'?100:pct+(e.key==='ArrowUp'?-5:5)); refreshTable();
     }
   });
-  // Do not hide the search sidebar on other top-level application tabs.
+  // Keep global sidebar state when changing tabs.
   function installTabListener() {
-    if (window.jQuery) jQuery(document).on('shown.bs.tab', function () {
-      var w = byId('localignr-results-workspace'), b = byId('lar-focus-results');
-      if (w && b && b.getAttribute('aria-pressed')==='true' && !w.getClientRects().length) focusWorkspace(false);
-      else if (w && w.getClientRects().length) refreshTable();
-    });
+    if (window.jQuery) jQuery(document).on('shown.bs.tab', refreshTable);
   }
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',installTabListener);
   else installTabListener();

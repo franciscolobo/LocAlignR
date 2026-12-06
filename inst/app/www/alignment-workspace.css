@@ -75,3 +75,17 @@
 .lar-graphic-export-options .shiny-panel-conditional { display:flex; flex-wrap:wrap; gap:8px 12px; }
 .lar-graphic-export-options .lar-hint { flex-basis:100%; margin:0; }
 @media(max-width:767px) { .lar-toolbar-actions { margin-left:0; } }
+
+/* Global sidebar and taxonomy visualization layout. */
+.lar-global-header { display:flex; align-items:center; justify-content:flex-start; gap:10px; margin:16px 0; }
+.lar-global-header h1, .lar-global-header h2 { margin:0; }
+.lar-sidebar-toggle { flex:0 0 36px; width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; padding:0; }
+.lar-sidebar-toggle:focus-visible { outline:2px solid #3574aa; outline-offset:2px; }
+.lar-sidebar-toggle[aria-expanded="true"] .lar-sidebar-open-icon,
+.lar-sidebar-toggle[aria-expanded="false"] .lar-sidebar-close-icon { display:none; }
+.lar-taxonomy-workspace { margin-top:12px; }
+.lar-tax-maximized .lar-tax-controls { display:none; }
+.lar-tax-maximized .shiny-plot-output { height:clamp(420px,68vh,850px) !important; }
+
+.lar-results-summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; }
+.lar-results-summary #workspace_counts, .lar-results-summary #taxonomy_annotation_status { color:#526174; font-size:12px; margin:3px 0 6px; overflow-wrap:anywhere; }
