@@ -1,0 +1,9 @@
+# Phase 2C — Display preferences
+
+The Settings main tab defines persistent defaults for the alignment results workspace. Save and apply explicitly writes a `display` section to the existing `user_preferences.yml`; restore defaults resets that section only. Search preferences are merged rather than overwritten. Older preference files need no migration. Settings do not change the database registry or search strategy files.
+
+Default visible columns: query number, hit ID/description, identity, query span, bit score, E-value and scientific name when available. Inspect is always present. TaxID and rank columns remain in the interactive table but are hidden initially; use Columns for temporary visibility overrides. Query span is the reported native-coordinate HSP span, not alignment column count. Available columns are restricted to the current table schema; no new alignment statistics are calculated. Hidden columns remain in the underlying data and existing exports/taxonomy views are unchanged. To filter by a hidden column using the column filter, first show it.
+
+Settings also control page size, percentage bars, pairwise coloring, width/font, overview coloring/ranking/scope/limit, initial selection, default inspector tab and splitter percentage. Protein-only palettes fall back to identity coloring for nucleotide results. Quick controls are session-local and not saved automatically; table reconstruction or a new search can reset column visibility and dynamic controls. Saving settings rebuilds the table and can reset table pagination/filter text. Restore defaults applies immediately. The old taxonomy column checkbox panel is removed.
+
+Validation: run `testthat::test_local(".", reporter="check")` in a fresh R session. Verify saving, restarting, changing column visibility, resetting, selecting HSPs, and loading a new search with automatic selection disabled. Test taxonomy and exports after hiding ranks. No new dependencies or packaging changes.

@@ -46,3 +46,7 @@
 .lar-hsp-segment:hover, .lar-hsp-segment:focus, .lar-hsp-selected { stroke:#e38b20; stroke-width:2; outline:none; }
 @media (max-width:767px) { .lar-split { height:clamp(490px,80vh,900px); } .lar-focus-row > .col-sm-8 { width:100%; } }
 .lar-hit-description { display:block; font-size:11px; color:#526174; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lar-preferences { max-width: 980px; padding: 12px 16px; }
+.lar-preferences h4 { font-weight: 600; margin-top: 12px; }
+.lar-preferences .lar-actions { margin-top: 15px; }
+.lar-preferences #display_preferences_status { margin-top: 8px; color:#526174; }

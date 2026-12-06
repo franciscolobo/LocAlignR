@@ -44,7 +44,7 @@ test_that('workspace table retains raw numeric statistics and stable row order',
     identity=localignr_workspace_identity(idx),span=localignr_workspace_span(idx),query_no=idx$keys$query_iteration,
     description=rep('<script>bad</script>',4),selected=3L))
   expect_equal(widget$x$options$buttons[[1]]$extend,"colvis")
-  expect_equal(widget$x$options$pageLength,5L)
+  expect_equal(widget$x$options$pageLength,10L)
   expect_equal(df$bitscore,c('20','30','100','40'))
   expect_true("inspect" %in% attr(widget$x,"colnames"))
   expect_true("identity" %in% attr(widget$x,"colnames"))
@@ -57,4 +57,24 @@ test_that('compact metrics distinguish native coordinate span from alignment len
   expect_match(html,'80.0%',fixed=TRUE)
   expect_match(html,'50.0%',fixed=TRUE)
   expect_match(html,'Query 1–10',fixed=TRUE)
+})
+
+test_that('display preferences hide taxonomy ranks without removing them from the table', {
+  idx <- localignr_alignment_index(.workspace_fixture())
+  df <- parse_blast_xml_to_df(.workspace_fixture())
+  meta <- data.frame(id=unique(df$hit_ID),taxon_name="Example",taxon_phylum="Example phylum",stringsAsFactors=FALSE)
+  prefs <- localignr_normalize_display(list(page_size=25L,bars=FALSE))
+  widget <- render_alignment_results_dt(df,meta,workspace=list(
+    identity=localignr_workspace_identity(idx),span=localignr_workspace_span(idx),query_no=idx$keys$query_iteration,
+    description=rep("Example",nrow(df)),selected=3L,preferences=prefs))
+  cols <- attr(widget$x,"colnames")
+  expect_true("taxon_phylum" %in% cols)
+  hidden <- unlist(lapply(Filter(function(x) identical(x$visible,FALSE),widget$x$options$columnDefs),function(x) x$targets))
+  # DT includes the row-name column in its metadata; targets are zero-based.
+  expect_identical(cols[[1L]], " ")
+  expect_true((which(cols=="taxon_phylum") - 1L) %in% hidden)
+  expect_false((which(cols=="taxon_name") - 1L) %in% hidden)
+  expect_false((which(cols=="hit_ID") - 1L) %in% hidden)
+  expect_false((which(cols=="inspect") - 1L) %in% hidden)
+  expect_equal(widget$x$options$pageLength,25L)
 })

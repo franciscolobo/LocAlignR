@@ -52,9 +52,79 @@ server <- function(input, output, session) {
   
   # ---- Load persisted user preferences once at startup ----
   user_prefs <- load_user_preferences()
+  display_prefs <- reactiveVal(localignr_normalize_display(user_prefs$display))
+  output$display_preferences_status <- renderText("Changes are saved only when you click Save and apply settings or Restore defaults.")
+  display_revision <- reactiveVal(0L)
+  output$display_preferences_ui <- renderUI({
+    display_revision()
+    p <- display_prefs()
+    cols <- localignr_display_columns()
+    groups <- list(Identification=c("query_no","query_ID","taxon_name","taxon_id"),
+      `Alignment statistics`=c("identity","pct_cov","bitscore","eval","hit_length"),
+      Coordinates=c("hsp_q_begin","hsp_q_end","hsp_h_begin","hsp_h_end"),
+      `Taxonomic classification`=setdiff(grep("^taxon_",names(cols),value=TRUE),c("taxon_name","taxon_id")))
+    tags$div(
+      h4("Results table"), p("Hit ID / description and Inspect are always visible. Taxonomic columns are available when annotated. Hidden columns remain in the results data."),
+      fluidRow(lapply(seq_along(groups), function(i) column(6,
+        checkboxGroupInput(paste0("pref_columns_",i), names(groups)[i], cols[groups[[i]]], selected=intersect(p$columns,groups[[i]]))))),
+      fluidRow(column(6, selectInput("pref_page", "Rows per page", c(5,10,25,50,100), selected=p$page_size)),
+               column(6, checkboxInput("pref_bars", "Show identity and query span bars",p$bars))),
+      hr(), h4("Pairwise alignment"),
+      selectInput("pref_scheme", "Default colors", localignr_pairwise_schemes("blastp"), selected=p$scheme),
+      fluidRow(column(6, sliderInput("pref_width","Columns per block",20,120,p$width,step=10)),
+               column(6, sliderInput("pref_font","Font size (px)",10,22,p$font))),
+      hr(), h4("HSP overview"),
+      fluidRow(column(6,selectInput("pref_overview_color","Color by",c("Identity"="identity","Bit score"="bitscore","E-value"="evalue","Taxonomic phylum"="taxonomy"),selected=p$overview_color)),
+               column(6,selectInput("pref_overview_sort","Rank hits by",c("Best bit score"="bitscore","Lowest E-value"="evalue","Highest HSP identity"="identity","Union query coverage"="coverage"),selected=p$overview_sort))),
+      fluidRow(column(6,sliderInput("pref_overview_limit","Maximum displayed hits",10,100,p$overview_limit,step=10)),
+               column(6,selectInput("pref_overview_scope","Display scope",c("All returned hits"="all","Follow results-table filters"="filtered"),selected=p$overview_scope))),
+      hr(), h4("Workspace"),
+      checkboxInput("pref_auto_select","Automatically select best-scoring alignment for new results",p$auto_select),
+      selectInput("pref_inspector","Default inspector tab",c("Pairwise alignment"="pairwise","HSP overview"="overview"),selected=p$inspector),
+      sliderInput("pref_split","Results table height (%)",25,65,p$split,step=5))
+  })
+  apply_display_preferences <- function(p) {
+    shiny::updateSliderInput(session,"pairwise_width",value=p$width)
+    shiny::updateSliderInput(session,"pairwise_font",value=p$font)
+    shiny::updateSelectInput(session,"overview_color",selected=p$overview_color)
+    shiny::updateSelectInput(session,"overview_sort",selected=p$overview_sort)
+    shiny::updateSelectInput(session,"overview_scope",selected=p$overview_scope)
+    shiny::updateSliderInput(session,"overview_limit",value=p$overview_limit)
+    shiny::updateTabsetPanel(session,"alignment_inspector",selected=p$inspector)
+    session$sendCustomMessage("lar-display-split",p$split)
+  }
+  session$onFlushed(function() apply_display_preferences(isolate(display_prefs())),once=TRUE)
+  persist_display <- function(p) {
+    p <- localignr_normalize_display(p)
+    tryCatch({
+      localignr_update_preferences(list(display=p))
+      display_prefs(p)
+      display_revision(isolate(display_revision())+1L)
+      apply_display_preferences(p)
+      # Dynamic selector may already exist; restrict choices for nucleotide results.
+      if (!is.null(xml_current())) {
+        choices <- localignr_pairwise_schemes(alignment_index()$program)
+        shiny::updateSelectInput(session,"pairwise_scheme",selected=if(p$scheme %in% choices) p$scheme else "match")
+      }
+      output$display_preferences_status <- renderText("Settings saved and applied.")
+      shiny::showNotification("Display preferences saved.",type="message")
+    }, error=function(e) shiny::showNotification(conditionMessage(e),type="error",duration=NULL))
+  }
+  observeEvent(input$display_save, {
+    req(input$pref_page,input$pref_scheme,input$pref_width,input$pref_font,input$pref_overview_color,
+        input$pref_overview_sort,input$pref_overview_limit,input$pref_overview_scope,input$pref_inspector,input$pref_split)
+    persist_display(list(columns=as.character(unlist(lapply(1:4,function(i) input[[paste0("pref_columns_",i)]]))),
+      page_size=as.integer(input$pref_page),bars=input$pref_bars,scheme=input$pref_scheme,width=input$pref_width,font=input$pref_font,
+      overview_color=input$pref_overview_color,overview_sort=input$pref_overview_sort,overview_limit=input$pref_overview_limit,
+      overview_scope=input$pref_overview_scope,auto_select=input$pref_auto_select,inspector=input$pref_inspector,split=input$pref_split))
+  })
+  observeEvent(input$display_reset, {
+    persist_display(localignr_display_defaults())
+  })
+
   
   restored_param_values <- reactiveVal(user_prefs$parameters %||% list())
-  restoring_preferences <- reactiveVal(length(user_prefs) > 0)
+  restoring_preferences <- reactiveVal(length(setdiff(names(user_prefs), "display")) > 0)
   
   # ---- Run panel labels ----
   output$run_panel_title <- renderUI({
@@ -249,7 +319,7 @@ server <- function(input, output, session) {
   save_current_preferences <- function(params) {
     if (!is.null(params$taxonomy_filter)) params$taxonomy_filter$directory <- NULL
     prefs <- build_current_preferences(input, params = params)
-    save_user_preferences(prefs)
+    localignr_update_preferences(prefs)
     logf("[PREFS] Saved user preferences to %s", user_preferences_file)
   }
   
@@ -293,7 +363,7 @@ server <- function(input, output, session) {
   
   # ---- Restore saved user preferences after dynamic UI has initialized ----
   session$onFlushed(function() {
-    if (!length(user_prefs)) {
+    if (!length(setdiff(names(user_prefs), "display"))) {
       return(invisible(NULL))
     }
     
@@ -515,13 +585,6 @@ server <- function(input, output, session) {
     if (is.null(row)) return("No local annotation database associated with these results.")
     paste("Annotation database:", row$name,
           if (isTRUE(row$has_taxonomy)) paste("| Taxonomy snapshot:", row$taxonomy_snapshot) else "")
-  })
-  output$taxonomy_columns_ui <- renderUI({
-    cols <- grep("^taxon_", names(subject_meta()), value = TRUE)
-    if (!length(cols)) return(NULL)
-    checkboxGroupInput("taxonomy_result_columns", "Taxonomic columns",
-      choices = stats::setNames(cols, sub("^taxon_", "", cols)),
-      selected = intersect(c("taxon_id", "taxon_name"), cols), inline = TRUE)
   })
 
   # ---- Alignment XML cache and current result state ----
@@ -792,9 +855,9 @@ server <- function(input, output, session) {
     workspace_anchor(NULL)
     if (is.null(xml_current())) return()
     ranked <- workspace_order()
-    if (length(ranked)) workspace_anchor(ranked[1L])
+    if (length(ranked) && isolate(display_prefs())$auto_select) workspace_anchor(ranked[1L])
     shiny::updateTabsetPanel(session, "main_tabs", selected="Alignment results")
-    shiny::updateTabsetPanel(session, "alignment_inspector", selected="pairwise")
+    shiny::updateTabsetPanel(session, "alignment_inspector", selected=isolate(display_prefs())$inspector)
   }, ignoreNULL=FALSE, priority=100)
   workspace_choose <- function(row, open=FALSE, sync=FALSE) {
     req(xml_current())
@@ -819,10 +882,10 @@ server <- function(input, output, session) {
     if (isTRUE(row %in% overview_data()$rows$xml_row)) workspace_choose(row, open=TRUE, sync=TRUE)
   })
   observeEvent(input$workspace_previous, {
-    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),pairwise_anchor(),-1L),open=TRUE,sync=TRUE)
+    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),workspace_anchor(),-1L),open=TRUE,sync=TRUE)
   })
   observeEvent(input$workspace_next, {
-    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),pairwise_anchor(),1L),open=TRUE,sync=TRUE)
+    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),workspace_anchor(),1L),open=TRUE,sync=TRUE)
   })
   output$workspace_counts <- renderText({
     if (is.null(xml_current())) return("Run a search or load alignment XML to begin.")
@@ -833,17 +896,11 @@ server <- function(input, output, session) {
 
   # ---- Results table ----
   output$alignmentResults <- renderDT({
+    display_revision()
     df <- parsedresults()
 
-    shinybusy::show_modal_spinner(
-      spin = "fading-circle",
-      text = "Rendering results table..."
-    )
-    on.exit(shinybusy::remove_modal_spinner(), add = TRUE)
-
     render_alignment_results_dt(df = df, subject_meta = subject_meta(),
-                                taxonomy_columns = input$taxonomy_result_columns %||% character(),
-                                workspace=list(identity=localignr_workspace_identity(alignment_index()),
+                                workspace=list(preferences=display_prefs(), identity=localignr_workspace_identity(alignment_index()),
                                   span=localignr_workspace_span(alignment_index()),
                                   query_no=alignment_index()$keys$query_iteration,
                                   description=vapply(alignment_index()$hit,localignr_alignment_text,character(1),tag="Hit_def"),
@@ -1135,8 +1192,7 @@ server <- function(input, output, session) {
   pairwise_anchor <- reactive({
     req(xml_current())
     sel <- workspace_anchor()
-    if (!localignr_workspace_valid_row(sel, nrow(alignment_index()$keys))) sel <- head(workspace_order(),1L)
-    req(length(sel)==1L)
+    req(localignr_workspace_valid_row(sel, nrow(alignment_index()$keys)))
     as.integer(sel)
   })
   output$pairwise_hsp_ui <- renderUI({
@@ -1159,7 +1215,7 @@ server <- function(input, output, session) {
   })
   pairwise_hsp <- reactive(localignr_alignment_hsp(alignment_index(), pairwise_row()))
   output$workspace_selected <- renderUI({
-    if (is.null(xml_current()) || !nrow(alignment_index()$keys)) return(tags$p(class="lar-hint", "No alignment selected. Run or load a search with hits."))
+    if (is.null(xml_current()) || !nrow(alignment_index()$keys) || is.null(workspace_anchor())) return(tags$p(class="lar-hint", "Select a result row or HSP to inspect its alignment."))
     h <- pairwise_hsp(); rank <- localignr_workspace_hit_position(alignment_index(),workspace_hit_order(),pairwise_row())
     tags$div(class="lar-selected",
       tags$strong(paste("Subject:",h$subject_id)),
@@ -1171,7 +1227,10 @@ server <- function(input, output, session) {
     localignr_workspace_metrics(pairwise_hsp())
   })
   output$pairwise_scheme_ui <- renderUI({
-    selectInput("pairwise_scheme", "Color scheme", localignr_pairwise_schemes(alignment_index()$program))
+    display_revision()
+    choices <- localignr_pairwise_schemes(alignment_index()$program)
+    selected <- display_prefs()$scheme
+    selectInput("pairwise_scheme", "Color scheme", choices, selected=if(selected %in% choices) selected else "match")
   })
   output$clicked <- renderTable({
     row <- parsedresults()[pairwise_row(), , drop=FALSE]

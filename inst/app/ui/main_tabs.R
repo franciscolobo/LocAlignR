@@ -2,6 +2,7 @@
 
 source("ui/diagnostics_tab.R", local = FALSE)
 source("ui/databases_tab.R", local = FALSE)
+source("ui/settings_tab.R", local = FALSE)
 
 main_tabs <- function() {
   tabsetPanel(
@@ -21,7 +22,6 @@ main_tabs <- function() {
           tags$section(id="lar-results-table-pane", class="lar-table-pane", `aria-label`="Search results table",
             tags$p(class="lar-hint", "Select a row or click View to inspect an HSP. Each row represents one HSP."),
             textOutput("taxonomy_annotation_status"),
-            tags$details(class="lar-settings", tags$summary("Taxonomy columns"), uiOutput("taxonomy_columns_ui")),
             DTOutput("alignmentResults")),
           tags$div(id="lar-results-divider", class="lar-divider", role="separator", tabindex="0",
             `aria-label`="Resize results and inspector", `aria-orientation`="horizontal",
@@ -125,6 +125,7 @@ main_tabs <- function() {
     ),
 
     databases_tab,
+    localignr_settings_tab(),
     diagnostics_tab
   )
 }

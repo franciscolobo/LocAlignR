@@ -51,6 +51,19 @@
     split.style.setProperty('--lar-top', pct + '%');
     divider.setAttribute('aria-valuenow', String(Math.round(pct)));
   }
+  function installPreferencesHandler() {
+    if (!window.Shiny) return;
+    Shiny.addCustomMessageHandler("lar-display-split", function(pct) {
+      var split = byId("lar-results-split"), divider = byId("lar-results-divider");
+      if (!split || !divider || !Number.isFinite(Number(pct))) return;
+      pct = Math.max(25, Math.min(65, Number(pct)));
+      split.style.setProperty("--lar-top", pct + "%");
+      divider.setAttribute("aria-valuenow", String(pct));
+      refreshTable();
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", installPreferencesHandler);
+  else installPreferencesHandler();
   var dragging = null;
   document.addEventListener('pointerdown', function(e) {
     var divider = e.target.closest && e.target.closest('#lar-results-divider');

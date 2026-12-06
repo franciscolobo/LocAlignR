@@ -171,10 +171,13 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
     eval        = "e-value"
   )
 
+  if (!is.null(workspace)) taxonomy_columns <- grep("^taxon_", names(merged), value=TRUE)
   taxonomy_columns <- intersect(taxonomy_columns, grep("^taxon_", names(merged), value = TRUE))
   for (nm in taxonomy_columns) display[[nm]] <- merged[[nm]]
   cols <- c(cols, stats::setNames(sub("^taxon_", "Taxon ", taxonomy_columns), taxonomy_columns))
   if (!is.null(workspace)) {
+    cols["hit_length"] <- "Query span (native units)"
+    if ("taxon_name" %in% names(cols)) cols["taxon_name"] <- "Scientific name"
     display$inspect <- sprintf('<button type="button" class="btn btn-default btn-xs lar-inspect-row" data-xml-row="%d" aria-label="View HSP %d">View</button>', seq_len(nrow(display)), seq_len(nrow(display)))
     display$identity <- workspace$identity
     display$pct_cov <- workspace$span
@@ -205,28 +208,30 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   opts <- list(pageLength=10, searchHighlight=TRUE, columnDefs=defs,
     drawCallback=DT::JS("$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});"))
   if (!is.null(workspace)) {
-    hidden <- which(names(cols) %in% c("query_ID","hsp_q_begin","hsp_q_end","hsp_h_begin","hsp_h_end","hit_length"))
+    prefs <- localignr_normalize_display(workspace$preferences)
+    hidden <- which(!names(cols) %in% c("inspect", prefs$columns))
     opts$columnDefs <- c(defs, list(list(targets=c(0L,hidden), visible=FALSE),
       list(targets=c(0L,which(names(cols)=="inspect")), orderable=FALSE, searchable=FALSE)))
     percent_bar <- DT::JS("function(data,type){",
       "if(type !== 'display' || data === null || data === '') return data;",
       "var n=Number(data); if(!Number.isFinite(n)) return '';",
       "return '<span class=\"lar-pct\" style=\"--lar-pct:'+Math.max(0,Math.min(100,n))+'%\">'+n.toFixed(1)+'%</span>';", "}")
-    opts$columnDefs <- c(opts$columnDefs,list(list(targets=which(names(cols) %in% c("identity","pct_cov")),render=percent_bar)))
+    if (prefs$bars) opts$columnDefs <- c(opts$columnDefs,list(list(targets=which(names(cols) %in% c("identity","pct_cov")),render=percent_bar)))
     opts$order <- list(list(which(names(cols)=="bitscore"), "desc"), list(eval_col_index,"asc"))
     opts$scrollX <- TRUE
     opts$dom <- "Blfrtip"
-    opts$buttons <- list(list(extend="colvis",text="Columns"))
-    opts$pageLength <- 5L
-    opts$lengthMenu <- c(5L,10L,25L,50L)
+    opts$buttons <- list(list(extend="colvis",text="Columns", columns=which(!names(cols) %in% c("inspect","hit_ID"))))
+    opts$pageLength <- prefs$page_size
+    opts$lengthMenu <- c(5L,10L,25L,50L,100L)
   }
   widget <- DT::datatable(
     display,
+    rownames = TRUE,
     colnames = unname(cols),
     escape = setdiff(c(" ", unname(cols)), c("Hit ID", "Inspect")),
     selection = if (is.null(workspace)) "single" else list(mode="single", selected=workspace$selected),
     filter = "top",
-    extensions = if (is.null(workspace)) NULL else "Buttons",
+    extensions = if (is.null(workspace)) character() else "Buttons",
     options = opts
   )
   if (is.null(workspace)) DT::formatRound(widget, "pct_cov", digits = 2) else widget
@@ -361,6 +366,7 @@ build_and_save_alignment_html_report <- function(file, xml_doc, df, subject_meta
 
   widget <- DT::datatable(
     display,
+    rownames = TRUE,
     colnames = unname(cols),
     escape = setdiff(c(" ", unname(cols)), "Hit ID"),
     selection = "none",
