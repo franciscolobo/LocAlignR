@@ -116,21 +116,24 @@ localignr_overview_lanes <- function(start, end) {
   lane
 }
 
-localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence positions', selected_row = NULL, interactive = FALSE) {
+localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence positions', selected_row = NULL, interactive = FALSE, window = NULL) {
   t <- htmltools::tags; d <- model$rows; L <- model$query_length
   if (!nrow(d)) return(t$p(if (model$total_hits > 0) 'No complete hit fits the graphical HSP limit. Narrow the results table filters.' else if (model$invalid_hsps > 0) 'Matching HSPs have invalid query coordinates.' else 'No valid HSPs match these results-table filters.'))
   colors <- localignr_overview_colors(d, scheme)
   # Explicit SVG text construction avoids dependence on a plotting library or browser widget.
   esc <- function(x) as.character(htmltools::htmlEscape(as.character(x)))
   fmt <- function(x) format(x, scientific = FALSE, trim = TRUE, digits = 15)
-  x0 <- 240; w <- 700; X <- function(x) x0 + w * (x - 1) / L
+  r <- if(is.null(window)) c(1,L) else localignr_navigation_range(L,window[1],window[2])
+  if(is.null(r)) r <- c(1,L)
+  span <- diff(r)+1
+  x0 <- 240; w <- 700; X <- function(x) x0 + w * (x - r[1]) / span
   rect <- function(x, y, width, height, fill, title = NULL) sprintf('<rect x="%.4f" y="%.2f" width="%.4f" height="%.2f" fill="%s">%s</rect>', x,y,width,height,fill,if(is.null(title)) '' else paste0('<title>',esc(title),'</title>'))
   text <- function(x,y,label,anchor='start', title=NULL) sprintf('<text x="%.2f" y="%.2f" text-anchor="%s">%s%s</text>',x,y,anchor,esc(label),if(is.null(title)) '' else paste0('<title>',esc(title),'</title>'))
   line <- function(x1,y1,x2,y2,stroke='#94a3b8') sprintf('<line x1="%.4f" y1="%.2f" x2="%.4f" y2="%.2f" stroke="%s"/>',x1,y1,x2,y2,stroke)
-  tick <- unique(c(1, pretty(c(1,L), n=6), L)); tick <- sort(tick[tick >= 1 & tick <= L & tick == floor(tick)]); tick <- tick[tick==1 | tick==L | (tick > 1 + .045*L & tick < L - .045*L)]
+  tick <- localignr_navigation_ticks(r)
   # Avoid duplicate end labels for length one.
   pieces <- c(text(8,20,'Query'), rect(x0,28,w,10,'#475569'),
-    vapply(tick,function(z) text(X(z)+w/(2*L),20,fmt(z),if(z==1) 'start' else if(z==L) 'end' else 'middle'),character(1)))
+    vapply(tick,function(z) text(X(z)+w/(2*span),20,fmt(z),if(z==r[1]) 'start' else if(z==r[2]) 'end' else 'middle'),character(1)))
   y <- 54
   for (hit in model$hits) {
     i <- which(d$hit_index == hit); lane <- localignr_overview_lanes(d$start[i], d$end[i]); height <- 18*max(lane)+8
@@ -138,17 +141,19 @@ localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence
     short <- if(nchar(label)>29) paste0(substr(label,1,26),'…') else label
     pieces <- c(pieces,text(8,y+11,paste0(hit,': ',short),title=label),line(x0,y+6,x0+w,y+6,'#e2e8f0'))
     for (j in seq_along(i)) {
-      r <- i[j]; yy <- y + 18*(lane[j]-1); a <- X(d$start[r]); b <- X(d$end[r]+1)
-      tooltip <- paste0(label, ' | HSP ',d$hsp_index[r], ' | Query ',fmt(d$start[r]),'–',fmt(d$end[r]),
-        ' | Subject ',fmt(d$subject_from[r]),'–',fmt(d$subject_to[r]),' | Query direction ',if(d$direction[r]<0) 'reverse' else 'forward',
-        ' | Query frame ',d$frame[r],' | Identity ',round(d$identity[r],2),'% | Bit score ',d$bitscore[r],' | E-value ',d$evalue[r], ' | Phylum ',d$taxon[r])
+      k <- i[j]; yy <- y + 18*(lane[j]-1)
+      if(d$end[k]<r[1] || d$start[k]>r[2]) next
+      a <- X(max(d$start[k],r[1])); b <- X(min(d$end[k],r[2])+1)
+      tooltip <- paste0(label, ' | HSP ',d$hsp_index[k], ' | Query ',fmt(d$start[k]),'–',fmt(d$end[k]),
+        ' | Subject ',fmt(d$subject_from[k]),'–',fmt(d$subject_to[k]),' | Query direction ',if(d$direction[k]<0) 'reverse' else 'forward',
+        ' | Query frame ',d$frame[k],' | Identity ',round(d$identity[k],2),'% | Bit score ',d$bitscore[k],' | E-value ',d$evalue[k], ' | Phylum ',d$taxon[k])
       # Arrowheads are limited to segment width; very small segments remain in scale.
-      tip <- min(7,(b-a)/3); pos <- if(d$direction[r]<0) c(a,a+tip,b,b,a+tip) else c(a,b-tip,b,b-tip,a)
-      ys <- if(d$direction[r]<0) yy+c(6,0,0,12,12) else yy+c(0,0,6,12,12)
+      tip <- if((d$direction[k]<0 && d$start[k]<r[1]) || (d$direction[k]>=0 && d$end[k]>r[2])) 0 else min(7,(b-a)/3); pos <- if(d$direction[k]<0) c(a,a+tip,b,b,a+tip) else c(a,b-tip,b,b-tip,a)
+      ys <- if(d$direction[k]<0) yy+c(6,0,0,12,12) else yy+c(0,0,6,12,12)
       attrs <- if (isTRUE(interactive)) sprintf(' class="lar-hsp-segment%s" data-xml-row="%d" tabindex="0" role="button" aria-label="%s"',
-        if (isTRUE(d$xml_row[r] == selected_row)) ' lar-hsp-selected' else '', d$xml_row[r],
+        if (isTRUE(d$xml_row[k] == selected_row)) ' lar-hsp-selected' else '', d$xml_row[k],
         as.character(htmltools::htmlEscape(tooltip, attribute=TRUE))) else ''
-      pieces <- c(pieces,sprintf('<polygon points="%s" fill="%s"%s><title>%s</title></polygon>',paste(sprintf('%.4f,%.2f',pos,ys),collapse=' '),colors$colors[r],attrs,esc(tooltip)))
+      pieces <- c(pieces,sprintf('<polygon points="%s" fill="%s"%s><title>%s</title></polygon>',paste(sprintf('%.4f,%.2f',pos,ys),collapse=' '),colors$colors[k],attrs,esc(tooltip)))
     }
     y <- y+height
   }
@@ -156,7 +161,7 @@ localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence
   pieces <- c(pieces,text(8,y+12,'Displayed-hit coverage'),text(x0-8,y+12,fmt(N),'end'),text(x0-8,base,'0','end'),line(x0,y+18,x0,base),line(x0,base,x0+w,base))
   for(i in seq_len(nrow(cov))) {
     h <- 48*cov$count[i]/N
-    if(h>0) pieces <- c(pieces,rect(X(cov$start[i]),base-h,X(cov$end[i]+1)-X(cov$start[i]),h,'#39866d',paste0(fmt(cov$start[i]),'–',fmt(cov$end[i]),': ',cov$count[i],' / ',N,' displayed hits')))
+    if(h>0 && cov$end[i]>=r[1] && cov$start[i]<=r[2]) pieces <- c(pieces,rect(X(max(cov$start[i],r[1])),base-h,X(min(cov$end[i],r[2])+1)-X(max(cov$start[i],r[1])),h,'#39866d',paste0(fmt(cov$start[i]),'–',fmt(cov$end[i]),': ',cov$count[i],' / ',N,' displayed hits')))
   }
   pieces <- c(pieces,text(x0+w/2,base+25,paste0('Query coordinates (',unit,')'),'middle'))
   svg <- paste0('<svg xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Query HSP overview and coverage" width="960" height="',base+38,'" viewBox="0 0 960 ',base+38,'" style="font:12px sans-serif;fill:#334155;background:#fff">',paste(pieces,collapse=''),'</svg>')

@@ -55,3 +55,13 @@ test_that('architecture preferences normalize and remain backward compatible', {
   expect_equal(localignr_normalize_display(list(architecture_mode='unknown')),localignr_display_defaults())
   expect_equal(localignr_normalize_display(p),p)
 })
+
+test_that('architecture windows retain original HSP identities', {
+  m <- localignr_architecture_model(localignr_alignment_index(.architecture_fixture()),2L)
+  for(mode in c('ribbons','dotplot')) {
+    html <- as.character(localignr_architecture_view(m,mode,query_window=c(60,95),subject_window=c(11,20)))
+    expect_match(html,'data-xml-row="2"',fixed=TRUE)
+    expect_false(grepl('data-xml-row="1"',html,fixed=TRUE))
+    expect_match(html,'clip-path=',fixed=TRUE)
+  }
+})

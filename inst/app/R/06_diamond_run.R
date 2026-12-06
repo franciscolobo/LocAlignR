@@ -101,6 +101,6 @@ run_diamond_as_xml <- function(mode, query, db, eval, params = list()) {
     shiny::need(file.exists(out_xml) && file.size(out_xml) > 0, "DIAMOND produced no XML output.")
   )
 
-  XML::xmlParse(out_xml, useInternalNodes = TRUE)
+  localignr_read_alignment_xml(out_xml)
 }
 

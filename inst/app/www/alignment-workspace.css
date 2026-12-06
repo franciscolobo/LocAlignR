@@ -54,3 +54,12 @@
 .lar-architecture-hsp { cursor:pointer; }
 .lar-architecture-hsp:hover polygon, .lar-architecture-hsp:focus polygon, .lar-architecture-hsp.lar-hsp-selected polygon { stroke:#e38b20; stroke-width:2; }
 .lar-architecture-hsp:hover line:first-of-type, .lar-architecture-hsp:focus line:first-of-type, .lar-architecture-hsp.lar-hsp-selected line:first-of-type { stroke:#e38b20; stroke-width:5; }
+
+.lar-focus-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; font-size:12px; }
+.lar-focus-controls .shiny-text-output { color:#64748b; }
+.lar-nav-range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:5px; margin:4px 0; }
+.lar-nav-range .btn { font-size:12px; padding:5px 8px; }
+.lar-nav-range .shiny-input-container { width:130px; max-width:100%; margin-bottom:0; }
+.lar-nav-range .form-control { height:30px; font-size:12px; }
+.lar-nav-range label { font-size:11px; }
+#pairwise_view pre.lar-jump-highlight { outline:2px solid #3574aa; outline-offset:-2px; }

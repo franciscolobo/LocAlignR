@@ -221,6 +221,9 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
     opts$scrollX <- TRUE
     opts$dom <- "Blfrtip"
     opts$buttons <- list(list(extend="colvis",text="Columns", columns=which(!names(cols) %in% c("inspect","hit_ID"))))
+    opts$drawCallback <- DT::JS("function() {",
+      "$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});",
+      "if(window.Shiny) Shiny.setInputValue('alignmentResults_page_size',this.api().page.len());", "}")
     opts$pageLength <- prefs$page_size
     opts$lengthMenu <- c(5L,10L,25L,50L,100L)
   }

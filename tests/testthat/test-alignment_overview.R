@@ -86,3 +86,13 @@ test_that('overview defaults to XML rows independently of DT synchronization', {
   expect_equal(d$xml_row, 1:3)
   expect_match(as.character(localignr_overview_view(localignr_overview_prepare(d, 100))), '<svg', fixed=TRUE)
 })
+
+test_that('zoom clips HSPs without changing XML ordinals or coverage model', {
+  d <- localignr_overview_rows(localignr_alignment_index(.overview_fixture()),1,1:3)
+  m <- localignr_overview_prepare(d,100)
+  html <- as.character(localignr_overview_view(m,interactive=TRUE,window=c(16,19)))
+  expect_match(html,'data-xml-row="3"',fixed=TRUE)
+  expect_false(grepl('data-xml-row="1"',html,fixed=TRUE))
+  expect_false(grepl('data-xml-row="2"',html,fixed=TRUE))
+  expect_equal(m$coverage$count,c(1,2,1,0))
+})

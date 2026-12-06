@@ -53,6 +53,16 @@
   }
   function installPreferencesHandler() {
     if (!window.Shiny) return;
+    Shiny.addCustomMessageHandler("lar-pairwise-jump", function(block) {
+      var root = byId('pairwise_view');
+      if (!root || !Number.isSafeInteger(Number(block))) return;
+      var target = root.querySelector('[data-lar-block="' + Number(block) + '"]');
+      if (target) {
+        target.scrollIntoView({block:'center',inline:'nearest'});
+        target.classList.add('lar-jump-highlight');
+        window.setTimeout(function(){target.classList.remove('lar-jump-highlight');},2000);
+      }
+    });
     Shiny.addCustomMessageHandler("lar-display-split", function(pct) {
       var split = byId("lar-results-split"), divider = byId("lar-results-divider");
       if (!split || !divider || !Number.isFinite(Number(pct))) return;

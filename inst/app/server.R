@@ -26,7 +26,9 @@ source("R/24_alignment_pairwise.R")
 source("R/25_alignment_overview.R")
 source("R/26_alignment_workspace.R")
 source("R/27_alignment_architecture.R")
+source("R/28_alignment_navigation.R")
 source("R/04_alignment_results.R")
+source("R/29_alignment_xml_reader.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
 source("R/07_makeseqdb.R")
@@ -751,7 +753,10 @@ server <- function(input, output, session) {
   }, ignoreNULL = TRUE)
  
   observeEvent(input$blast, {
-    invisible(blastresults())
+    tryCatch(invisible(blastresults()), localignr_xml_error = function(e) {
+      message("[XML] ", conditionMessage(e))
+      shiny::showNotification(conditionMessage(e), type = "error", duration = NULL)
+    })
   })
   
   # ---- Apply uploaded search strategy after dynamic UI updates ----
@@ -818,7 +823,13 @@ server <- function(input, output, session) {
       file.exists(input$blast_xml$datapath)
     )
     
-    xml <- XML::xmlParse(input$blast_xml$datapath, useInternalNodes = TRUE)
+    xml <- tryCatch(localignr_read_alignment_xml(input$blast_xml$datapath),
+      localignr_xml_error = function(e) {
+        message("[XML] ", conditionMessage(e))
+        shiny::showNotification(conditionMessage(e), type = "error", duration = NULL)
+        NULL
+      })
+    if (is.null(xml)) return(invisible(NULL))
     result_db(if (isTRUE(input$xml_use_selected_db)) selected_annotation_db() else NULL)
     result_search_scope(NULL)
     last_run_signature(NULL)
@@ -872,7 +883,13 @@ server <- function(input, output, session) {
     query <- as.character(alignment_index()$keys$query_iteration[row])
     if (!is.null(input$overview_query) && !identical(input$overview_query,query))
       shiny::updateSelectInput(session,"overview_query",selected=query)
-    if (sync) DT::selectRows(workspace_proxy, as.integer(row))
+    if (sync) {
+      rows <- input$alignmentResults_rows_all
+      size <- input$alignmentResults_page_size
+      page <- localignr_navigation_page(row,rows,size)
+      if (!is.null(page) && !isTRUE(row %in% input$alignmentResults_rows_current)) DT::selectPage(workspace_proxy,page)
+      DT::selectRows(workspace_proxy, as.integer(row))
+    }
     if (open) shiny::updateTabsetPanel(session,"alignment_inspector",selected="pairwise")
   }
   observeEvent(input$alignmentResults_rows_selected, {
@@ -1182,6 +1199,15 @@ server <- function(input, output, session) {
       if (identical(scheme, "taxonomy")) subject_meta() else NULL)
     localignr_overview_prepare(d, L, input$overview_sort %||% "bitscore", input$overview_limit %||% 30L)
   })
+  overview_windows <- localignr_focus_controller(input,output,session,"overview_nav",reactive({
+    q <- overview_queries(); req(nrow(q)>0L)
+    i <- match(input$overview_query %||% as.character(q$query_iteration[1L]),as.character(q$query_iteration)); if(is.na(i)) i <- 1L
+    m <- overview_data(); L <- m$query_length; row <- workspace_anchor()
+    selected <- m$rows[m$rows$xml_row %in% row,,drop=FALSE]
+    focus <- if(nrow(selected)==1L) localignr_navigation_focus(L,selected$start,selected$end) else NULL
+    list(key=list(xml_current(),q$query_iteration[i],row),full=list(Query=c(1,L)),
+         focus=if(is.null(focus)) NULL else list(Query=focus))
+  }))
   output$alignment_overview <- renderUI({
     if (identical(input$overview_scope, "filtered") &&
         is.null(input$alignmentResults_rows_all)) {
@@ -1191,7 +1217,7 @@ server <- function(input, output, session) {
     program <- alignment_index()$program
     unit <- if (isTRUE(program %in% c("blastn", "blastx", "tblastx"))) "nt" else if (isTRUE(program %in% c("blastp", "tblastn"))) "aa" else "sequence positions"
     localignr_overview_view(model, input$overview_color %||% "identity", unit,
-      selected_row=workspace_anchor(), interactive=TRUE)
+      selected_row=workspace_anchor(), interactive=TRUE, window=overview_windows()$Query)
   })
 
   # ---- Selected-hit architecture ----
@@ -1201,11 +1227,21 @@ server <- function(input, output, session) {
     req(localignr_workspace_valid_row(row,nrow(alignment_index()$keys)))
     localignr_architecture_model(alignment_index(),row)
   })
+  architecture_windows <- localignr_focus_controller(input,output,session,"architecture_nav",reactive({
+    m <- architecture_data(); row <- workspace_anchor()
+    selected <- m$rows[m$rows$xml_row %in% row,,drop=FALSE]
+    q <- if(nrow(selected)==1L) localignr_navigation_focus(m$query_length,selected$q_from,selected$q_to) else NULL
+    h <- if(nrow(selected)==1L) localignr_navigation_focus(m$subject_length,selected$h_from,selected$h_to) else NULL
+    list(key=list(xml_current(),row),full=list(Query=c(1,m$query_length),Subject=c(1,m$subject_length)),
+         focus=if(is.null(q)||is.null(h)) NULL else list(Query=q,Subject=h))
+  }))
   output$alignment_architecture <- renderUI({
     if (is.null(xml_current()) || is.null(workspace_anchor()))
       return(tags$p(class="lar-hint","Select a result to inspect its alignment architecture."))
-    localignr_architecture_view(architecture_data(),input$architecture_mode %||% "ribbons",
-      input$architecture_color %||% "identity")
+    m <- architecture_data()
+    if(!nrow(m$rows)) return(localignr_architecture_view(m))
+    localignr_architecture_view(m,input$architecture_mode %||% "ribbons",
+      input$architecture_color %||% "identity", query_window=architecture_windows()$Query, subject_window=architecture_windows()$Subject)
   })
   observeEvent(input$workspace_architecture_hsp, {
     req(xml_current(),workspace_anchor())
@@ -1270,6 +1306,12 @@ server <- function(input, output, session) {
   output$pairwise_view <- renderUI({
     localignr_pairwise_view(pairwise_hsp(), input$pairwise_scheme %||% "match",
                            input$pairwise_width %||% 40L, input$pairwise_font %||% 13L)
+  })
+  observeEvent(input$pairwise_jump, {
+    h <- pairwise_hsp(); column <- localignr_navigation_column(h,input$pairwise_jump_side,input$pairwise_jump_position)
+    if(is.null(column)) { shiny::showNotification("Position is not represented in the selected HSP.",type="warning"); return() }
+    width <- input$pairwise_width %||% 40L
+    session$sendCustomMessage("lar-pairwise-jump",as.integer(floor((column-1)/width)+1L))
   })
   output$pairwise_download <- downloadHandler(
     filename=function() "LocAlignR-pairwise-alignment.html",

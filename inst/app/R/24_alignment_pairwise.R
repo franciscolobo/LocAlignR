@@ -47,7 +47,14 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
     t$strong('Identities: '), stat(hsp$identity,hsp$alignment_length), ' | ',
     t$strong('Positives: '), stat(hsp$positives,hsp$alignment_length), ' | ',
     t$strong('Gaps: '), stat(hsp$gaps,hsp$alignment_length))
-  fallback <- function(note=NULL) t$div(summary, if (!is.null(note)) t$p(note), t$pre(style=style, plain))
+  fallback <- function(note=NULL) {
+    chunks <- strsplit(plain,"\n\n",fixed=TRUE)[[1L]]
+    block <- 0L
+    t$div(summary, if (!is.null(note)) t$p(note), lapply(chunks,function(chunk) {
+      if(startsWith(chunk,"Query ")) { block <<- block+1L; t$pre(style=style, `data-lar-block`=block,chunk) }
+      else t$pre(style=style,chunk)
+    }))
+  }
   if (scheme=='plain') return(fallback())
   model <- tryCatch(localignr_alignment_columns(hsp$qseq,hsp$mid,hsp$hseq,hsp$q_from,hsp$q_to,
                     hsp$h_from,hsp$h_to,hsp$program), error=function(e) NULL)
@@ -78,7 +85,7 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
       esc(prefix('Query',x$query_start)), spans('query'), esc(suffix(x$query_end)), '\n',
       strrep(' ',cw+8L), esc(paste0(x$midline,collapse='')), '\n',
       esc(prefix('Sbjct',x$subject_start)), spans('subject'), esc(suffix(x$subject_end)))
-    t$pre(style=style, htmltools::HTML(markup))
+    t$pre(style=style, `data-lar-block`=floor((start-1)/width)+1L, htmltools::HTML(markup))
   })
   legend <- switch(scheme, match=c('identity','positive','mismatch','gap'),properties=c('hydrophobic','polar','basic','acidic','special','gap'),clustal=c('AILMFWV','KR','NQST','C','G','P','HY','DE','gap'))
   sample <- switch(scheme,match=rep('A',4),properties=c('A','S','K','D','G','-'),clustal=c('A','K','N','C','G','P','H','D','-'))

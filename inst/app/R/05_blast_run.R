@@ -154,5 +154,5 @@ run_blast_as_xml <- function(prog, query, db, eval, remote, params = list()) {
     )
   )
 
-  XML::xmlParse(out_xml, useInternalNodes = TRUE)
+  localignr_read_alignment_xml(out_xml)
 }
