@@ -25,3 +25,8 @@ conda-bld/
 # Databases
 databases/
 test_data/
+
+# R package build and validation artifacts
+/*.Rcheck/
+/*.tar.gz
+/tests/testthat/_problems/
