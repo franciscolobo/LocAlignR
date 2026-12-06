@@ -4,6 +4,16 @@ source("ui/diagnostics_tab.R", local = FALSE)
 source("ui/databases_tab.R", local = FALSE)
 source("ui/settings_tab.R", local = FALSE)
 
+# The menu panels remain mounted so Shiny input values survive opening/closing.
+lar_toolbar_button <- function(panel, label, title=label) {
+  tags$button(type="button", class="btn btn-default btn-sm lar-menu-button",
+    `data-lar-menu`=panel, `aria-controls`=panel, `aria-expanded`="false",
+    title=title, label, tags$span(class="caret", `aria-hidden`="true"))
+}
+lar_toolbar_panel <- function(id, ...) {
+  tags$div(id=id, class="lar-menu-panel", hidden="hidden", ...)
+}
+
 main_tabs <- function() {
   tabsetPanel(
     id = "main_tabs",
@@ -35,41 +45,46 @@ main_tabs <- function() {
             uiOutput("workspace_selected"),
             tabsetPanel(id="alignment_inspector", selected="pairwise",
               tabPanel("Pairwise alignment", value="pairwise",
-                tags$div(class="lar-inspector-toolbar",
-                  uiOutput("pairwise_hsp_ui"), uiOutput("pairwise_scheme_ui"),
-                  tags$details(class="lar-settings", tags$summary("Display settings"),
+                tags$div(class="lar-visual-tools",
+                  tags$div(class="lar-compact-toolbar", role="group", `aria-label`="Pairwise alignment controls",
+                    tags$div(class="lar-primary-selector", uiOutput("pairwise_hsp_ui")),
+                    tags$div(class="lar-toolbar-actions",
+                      lar_toolbar_button("lar-pairwise-display", "Display", "Alignment colors, font size and block width"),
+                      lar_toolbar_button("lar-pairwise-export", "Export", "Download the selected alignment"))),
+                  lar_toolbar_panel("lar-pairwise-display",
+                    uiOutput("pairwise_scheme_ui"),
                     sliderInput("pairwise_width", "Columns per block", min=20, max=120, value=40, step=10),
                     sliderInput("pairwise_font", "Font size (px)", min=10, max=22, value=13)),
-                  downloadButton("pairwise_download", "Download HTML", class="btn-sm")),
+                  lar_toolbar_panel("lar-pairwise-export",
+                    downloadButton("pairwise_download", "Download HTML", class="btn-sm"))),
                 uiOutput("workspace_metrics"),
-                tags$details(class="lar-settings", tags$summary("Go to alignment position"),
-                  tags$div(class="lar-nav-range",selectInput("pairwise_jump_side","Coordinate system",c("Query"="query","Subject"="subject")),
-                    numericInput("pairwise_jump_position","Position",1,min=1,step=1),actionButton("pairwise_jump","Go"))),
                 uiOutput("pairwise_view"),
                 tags$details(class="lar-settings", tags$summary("Full alignment details"), tableOutput("clicked")),
                 tags$details(class="lar-settings", tags$summary("Plain text (select and copy)"), verbatimTextOutput("alignment"))),
               tabPanel("HSP overview", value="overview",
-                tags$p(class="lar-hint", "Click a segment to inspect its pairwise alignment. Overview scope can be independent of table filters."),
-                tags$div(class="lar-inspector-toolbar lar-overview-toolbar",
-                  uiOutput("overview_query_ui"),
-                  selectInput("overview_scope", "Display scope", c("All returned hits"="all", "Follow results-table filters"="filtered"), selected="all"),
-                  selectInput("overview_color", "Color by", c("Identity"="identity", "Bit score"="bitscore", "E-value"="evalue", "Taxonomic phylum"="taxonomy")),
-                  tags$details(class="lar-settings", tags$summary("Display settings"),
+                tags$div(class="lar-visual-tools",
+                  tags$div(class="lar-compact-toolbar", role="group", `aria-label`="HSP overview controls",
+                    tags$div(class="lar-primary-selector lar-query-selector", uiOutput("overview_query_ui")),
+                    tags$div(class="lar-toolbar-actions",
+                      lar_toolbar_button("lar-overview-display", "Display", "Colors, ranking, display scope and hit limit"),
+                      lar_toolbar_button("lar-overview-export", "Export", "Download the current HSP overview"))),
+                  lar_toolbar_panel("lar-overview-display",
+                    selectInput("overview_scope", "Display scope", c("All returned hits"="all", "Follow results-table filters"="filtered"), selected="all"),
+                    selectInput("overview_color", "Color by", c("Identity"="identity", "Bit score"="bitscore", "E-value"="evalue", "Taxonomic phylum"="taxonomy")),
                     selectInput("overview_sort", "Rank hits by", c("Best bit score"="bitscore", "Lowest E-value"="evalue", "Highest HSP identity"="identity", "Union query coverage"="coverage")),
-                    sliderInput("overview_limit", "Maximum displayed hits", min=10, max=100, value=30, step=10))),
-                tags$div(class="lar-focus-controls",
-                  actionButton("overview_nav_focus","Focus on selected HSP",class="btn-sm"),
-                  actionButton("overview_nav_full","Show full sequence",class="btn-sm"),
-                  textOutput("overview_nav_status",inline=TRUE)),
+                    sliderInput("overview_limit", "Maximum displayed hits", min=10, max=100, value=30, step=10)),
+                  lar_toolbar_panel("lar-overview-export", uiOutput("overview_export_ui"))),
                 uiOutput("alignment_overview")),
               tabPanel("Alignment architecture", value="architecture",
-                tags$div(class="lar-inspector-toolbar",
-                  selectInput("architecture_mode","View",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot")),
-                  selectInput("architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"))),
-                tags$div(class="lar-focus-controls",
-                  actionButton("architecture_nav_focus","Focus on selected HSP",class="btn-sm"),
-                  actionButton("architecture_nav_full","Show full sequence",class="btn-sm"),
-                  textOutput("architecture_nav_status",inline=TRUE)),
+                tags$div(class="lar-visual-tools",
+                  tags$div(class="lar-compact-toolbar", role="group", `aria-label`="Alignment architecture controls",
+                    tags$div(class="lar-toolbar-actions",
+                      lar_toolbar_button("lar-architecture-display", "Display", "Architecture view and coloring"),
+                      lar_toolbar_button("lar-architecture-export", "Export", "Download the current architecture or dot plot"))),
+                  lar_toolbar_panel("lar-architecture-display",
+                    selectInput("architecture_mode","View",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot")),
+                    selectInput("architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"))),
+                  lar_toolbar_panel("lar-architecture-export", uiOutput("architecture_export_ui"))),
                 uiOutput("alignment_architecture")))))
       )
     ),

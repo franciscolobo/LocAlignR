@@ -29,6 +29,7 @@ source("R/27_alignment_architecture.R")
 source("R/28_alignment_navigation.R")
 source("R/04_alignment_results.R")
 source("R/29_alignment_xml_reader.R")
+source("R/30_alignment_graphic_export.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
 source("R/07_makeseqdb.R")
@@ -1199,26 +1200,27 @@ server <- function(input, output, session) {
       if (identical(scheme, "taxonomy")) subject_meta() else NULL)
     localignr_overview_prepare(d, L, input$overview_sort %||% "bitscore", input$overview_limit %||% 30L)
   })
-  overview_windows <- localignr_focus_controller(input,output,session,"overview_nav",reactive({
-    q <- overview_queries(); req(nrow(q)>0L)
-    i <- match(input$overview_query %||% as.character(q$query_iteration[1L]),as.character(q$query_iteration)); if(is.na(i)) i <- 1L
-    m <- overview_data(); L <- m$query_length; row <- workspace_anchor()
-    selected <- m$rows[m$rows$xml_row %in% row,,drop=FALSE]
-    focus <- if(nrow(selected)==1L) localignr_navigation_focus(L,selected$start,selected$end) else NULL
-    list(key=list(xml_current(),q$query_iteration[i],row),full=list(Query=c(1,L)),
-         focus=if(is.null(focus)) NULL else list(Query=focus))
-  }))
-  output$alignment_overview <- renderUI({
+  overview_view <- function(export=FALSE) {
     if (identical(input$overview_scope, "filtered") &&
         is.null(input$alignmentResults_rows_all)) {
+      if (export) return(NULL)
       return(shiny::tags$p("No matching table rows reported (or table filters are not synchronized yet). Choose All returned hits to view the XML directly."))
     }
     model <- overview_data()
     program <- alignment_index()$program
     unit <- if (isTRUE(program %in% c("blastn", "blastx", "tblastx"))) "nt" else if (isTRUE(program %in% c("blastp", "tblastn"))) "aa" else "sequence positions"
+    q <- overview_queries()
+    i <- match(input$overview_query %||% as.character(q$query_iteration[1L]),as.character(q$query_iteration)); if(is.na(i)) i <- 1L
     localignr_overview_view(model, input$overview_color %||% "identity", unit,
-      selected_row=workspace_anchor(), interactive=TRUE, window=overview_windows()$Query)
+      selected_row=workspace_anchor(), interactive=TRUE,
+      export=export,export_title=paste("Query",q$query_iteration[i],q$label[i]))
+  }
+  output$alignment_overview <- renderUI(overview_view())
+  output$overview_export_ui <- renderUI({
+    localignr_graphic_export_controls("overview_graphic")
   })
+  shiny::outputOptions(output, "overview_export_ui", suspendWhenHidden=FALSE)
+  output$overview_graphic_download <- localignr_graphic_download(input,"overview_graphic",function() overview_view(TRUE),function() "LocAlignR-HSP-overview")
 
   # ---- Selected-hit architecture ----
   architecture_data <- reactive({
@@ -1227,22 +1229,22 @@ server <- function(input, output, session) {
     req(localignr_workspace_valid_row(row,nrow(alignment_index()$keys)))
     localignr_architecture_model(alignment_index(),row)
   })
-  architecture_windows <- localignr_focus_controller(input,output,session,"architecture_nav",reactive({
-    m <- architecture_data(); row <- workspace_anchor()
-    selected <- m$rows[m$rows$xml_row %in% row,,drop=FALSE]
-    q <- if(nrow(selected)==1L) localignr_navigation_focus(m$query_length,selected$q_from,selected$q_to) else NULL
-    h <- if(nrow(selected)==1L) localignr_navigation_focus(m$subject_length,selected$h_from,selected$h_to) else NULL
-    list(key=list(xml_current(),row),full=list(Query=c(1,m$query_length),Subject=c(1,m$subject_length)),
-         focus=if(is.null(q)||is.null(h)) NULL else list(Query=q,Subject=h))
-  }))
-  output$alignment_architecture <- renderUI({
-    if (is.null(xml_current()) || is.null(workspace_anchor()))
+  architecture_view <- function(export=FALSE) {
+    if (is.null(xml_current()) || is.null(workspace_anchor())) {
+      if(export) return(NULL)
       return(tags$p(class="lar-hint","Select a result to inspect its alignment architecture."))
+    }
     m <- architecture_data()
-    if(!nrow(m$rows)) return(localignr_architecture_view(m))
+    if(!nrow(m$rows)) return(localignr_architecture_view(m,export=export))
     localignr_architecture_view(m,input$architecture_mode %||% "ribbons",
-      input$architecture_color %||% "identity", query_window=architecture_windows()$Query, subject_window=architecture_windows()$Subject)
+      input$architecture_color %||% "identity",export=export)
+  }
+  output$alignment_architecture <- renderUI(architecture_view())
+  output$architecture_export_ui <- renderUI({
+    localignr_graphic_export_controls("architecture_graphic")
   })
+  shiny::outputOptions(output, "architecture_export_ui", suspendWhenHidden=FALSE)
+  output$architecture_graphic_download <- localignr_graphic_download(input,"architecture_graphic",function() architecture_view(TRUE),function() if(identical(input$architecture_mode,"dotplot")) "LocAlignR-HSP-dotplot" else "LocAlignR-alignment-architecture")
   observeEvent(input$workspace_architecture_hsp, {
     req(xml_current(),workspace_anchor())
     row <- input$workspace_architecture_hsp
@@ -1261,7 +1263,7 @@ server <- function(input, output, session) {
     idx <- alignment_index()
     rows <- localignr_pairwise_siblings(idx, anchor)
     choices <- setNames(paste(anchor, rows, sep=":"), paste("HSP", idx$keys$hsp_index[rows]))
-    selectInput("pairwise_hsp", "HSP within selected hit", choices, selected=paste(anchor,anchor,sep=":"))
+    selectInput("pairwise_hsp", "HSP", choices, selected=paste(anchor,anchor,sep=":"))
   })
   pairwise_row <- reactive({
     anchor <- pairwise_anchor()
@@ -1293,6 +1295,7 @@ server <- function(input, output, session) {
     selected <- display_prefs()$scheme
     selectInput("pairwise_scheme", "Color scheme", choices, selected=if(selected %in% choices) selected else "match")
   })
+  shiny::outputOptions(output, "pairwise_scheme_ui", suspendWhenHidden=FALSE)
   output$clicked <- renderTable({
     row <- parsedresults()[pairwise_row(), , drop=FALSE]
     details <- render_clicked_summary_table(row=row, subject_meta=subject_meta())
@@ -1306,12 +1309,6 @@ server <- function(input, output, session) {
   output$pairwise_view <- renderUI({
     localignr_pairwise_view(pairwise_hsp(), input$pairwise_scheme %||% "match",
                            input$pairwise_width %||% 40L, input$pairwise_font %||% 13L)
-  })
-  observeEvent(input$pairwise_jump, {
-    h <- pairwise_hsp(); column <- localignr_navigation_column(h,input$pairwise_jump_side,input$pairwise_jump_position)
-    if(is.null(column)) { shiny::showNotification("Position is not represented in the selected HSP.",type="warning"); return() }
-    width <- input$pairwise_width %||% 40L
-    session$sendCustomMessage("lar-pairwise-jump",as.integer(floor((column-1)/width)+1L))
   })
   output$pairwise_download <- downloadHandler(
     filename=function() "LocAlignR-pairwise-alignment.html",

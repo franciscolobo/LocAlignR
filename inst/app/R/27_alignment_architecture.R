@@ -42,8 +42,9 @@ localignr_architecture_edges <- function(a,b,direction) {
   if (direction<0) c(a,b-1) else c(a-1,b)
 }
 
-localignr_architecture_view <- function(model, mode='ribbons', scheme='identity', selected=model$selected, query_window=NULL, subject_window=NULL) {
+localignr_architecture_view <- function(model, mode='ribbons', scheme='identity', selected=model$selected, query_window=NULL, subject_window=NULL, export=FALSE) {
   t <- htmltools::tags; d <- model$rows
+  if (!nrow(d) && isTRUE(export)) return(NULL)
   if (!nrow(d)) return(t$p('No HSPs have valid query and subject lengths and coordinates.'))
   if (!mode %in% c('ribbons','dotplot')) mode <- 'ribbons'
   if (!scheme %in% c('identity','bitscore','hsp')) scheme <- 'identity'
@@ -110,6 +111,23 @@ localignr_architecture_view <- function(model, mode='ribbons', scheme='identity'
     height <- 390
   }
   legend <- if(scheme=='identity') 'Identity: <25%, 25–<50%, 50–<75%, 75–<100%, 100% (light to dark); gray = unavailable.' else if(scheme=='bitscore') 'Bit score: <50, 50–<100, 100–<200, 200–<500, ≥500 (light to dark); gray = unavailable.' else 'Colors distinguish HSPs (palette repeats after six).'
+  if (isTRUE(export)) {
+    palette <- c('#dbeafe','#93c5fd','#3b82f6','#1e40af','#172554','#94a3b8')
+    labels <- if(scheme=='identity') c('0–<25%','25–<50%','50–<75%','75–<100%','100%','Unavailable') else c('0–<50','50–<100','100–<200','200–<500','≥500','Unavailable')
+    if(scheme=='hsp') {
+      palette <- character(); labels <- character()
+      # Group HSP labels by palette color without a potentially enormous legend.
+      for(col in unique(cols)) {
+        ids <- d$hsp_index[cols==col]
+        labels <- c(labels,paste0('HSP ',ids[1],if(length(ids)>1) paste0(' (+',length(ids)-1,' sharing this color)') else ''))
+        palette <- c(palette,col)
+      }
+    }
+    return(localignr_graphic_svg(pieces,height,if(mode=='ribbons') 'Alignment architecture' else 'HSP endpoint dot plot',
+      notes=c(paste('Query:',model$query_id,'| Subject:',model$subject_id),
+        sprintf('Query window: %s–%s of %s %s; subject window: %s–%s of %s %s.',fmt(qr[1]),fmt(qr[2]),fmt(Q),model$units[1],fmt(sr[1]),fmt(sr[2]),fmt(S),model$units[2]),
+        sprintf('%d of %d HSPs have valid coordinates; %d omitted. Color by: %s.',nrow(d),model$total,model$omitted,scheme),note,legend),labels=labels,colors=palette))
+  }
   svg <- paste0('<svg xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Alignment architecture" width="960" height="',height,'" viewBox="0 0 960 ',height,'" style="font:12px sans-serif;fill:#334155;background:#fff">',paste(pieces,collapse=''),'</svg>')
   t$div(t$p(sprintf('%d of %d HSPs have valid coordinates; %d omitted for invalid coordinates or lengths. Only HSPs intersecting the current windows are visible.',nrow(d),model$total,model$omitted)),
     t$p(note),t$p(legend),t$div(class='lar-architecture-plot',htmltools::HTML(svg)),

@@ -73,6 +73,7 @@ for (.f in c(
   "28_alignment_navigation.R",
   "04_alignment_results.R",
   "29_alignment_xml_reader.R",
+  "30_alignment_graphic_export.R",
   "05_blast_run.R",
   "06_diamond_run.R",
   "07_makeseqdb.R",

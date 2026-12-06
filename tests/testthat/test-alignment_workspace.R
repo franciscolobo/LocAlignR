@@ -78,3 +78,20 @@ test_that('display preferences hide taxonomy ranks without removing them from th
   expect_false((which(cols=="inspect") - 1L) %in% hidden)
   expect_equal(widget$x$options$pageLength,25L)
 })
+
+test_that('inspector toolbars expose only essential selection, Display and Export', {
+  # Source-level regression check for the inspector UI contract.
+  ui_file <- file.path(dirname(.app_r_dir), 'ui', 'main_tabs.R')
+  src <- paste(readLines(ui_file, warn=FALSE), collapse='\n')
+  expect_false(grepl('lar-pairwise-goto|pairwise_jump|overview_nav_toggle|architecture_nav_toggle|overview_nav_status|architecture_nav_status', src))
+  for (view in c('pairwise', 'overview', 'architecture')) {
+    for (menu in c('display', 'export')) {
+      expect_match(src, paste0('lar_toolbar_button("lar-', view, '-', menu, '"'), fixed=TRUE)
+    }
+  }
+  expect_match(src, 'lar_toolbar_panel("lar-architecture-display",\n                    selectInput("architecture_mode","View"', fixed=TRUE)
+  matches <- gregexpr('selectInput("architecture_mode"', src, fixed=TRUE)[[1L]]
+  expect_equal(sum(matches > 0L), 1L)
+  expect_match(src, 'id="lar-focus-results"', fixed=TRUE)
+  expect_match(src, 'id="lar-max-inspector"', fixed=TRUE)
+})

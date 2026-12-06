@@ -55,11 +55,23 @@
 .lar-architecture-hsp:hover polygon, .lar-architecture-hsp:focus polygon, .lar-architecture-hsp.lar-hsp-selected polygon { stroke:#e38b20; stroke-width:2; }
 .lar-architecture-hsp:hover line:first-of-type, .lar-architecture-hsp:focus line:first-of-type, .lar-architecture-hsp.lar-hsp-selected line:first-of-type { stroke:#e38b20; stroke-width:5; }
 
-.lar-focus-controls { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; font-size:12px; }
-.lar-focus-controls .shiny-text-output { color:#64748b; }
-.lar-nav-range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:5px; margin:4px 0; }
-.lar-nav-range .btn { font-size:12px; padding:5px 8px; }
-.lar-nav-range .shiny-input-container { width:130px; max-width:100%; margin-bottom:0; }
-.lar-nav-range .form-control { height:30px; font-size:12px; }
-.lar-nav-range label { font-size:11px; }
-#pairwise_view pre.lar-jump-highlight { outline:2px solid #3574aa; outline-offset:-2px; }
+
+/* Compact, in-flow contextual menus. No overlay can be clipped by the split pane. */
+.lar-visual-tools { margin:6px 0; }
+.lar-compact-toolbar { display:flex; align-items:flex-end; flex-wrap:wrap; gap:6px 10px; }
+.lar-primary-selector { flex:1 1 145px; min-width:0; max-width:300px; }
+.lar-query-selector { flex-basis:240px; max-width:440px; }
+.lar-compact-toolbar .form-group { margin-bottom:0; width:100%; }
+.lar-compact-toolbar .shiny-input-container { width:100%; }
+.lar-compact-toolbar label { font-size:11px; margin-bottom:2px; }
+.lar-toolbar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-left:auto; }
+.lar-menu-button .caret { margin-left:5px; }
+.lar-menu-button[aria-expanded='true'] { background:#e4edf5; border-color:#a2b9ce; color:#204d74; }
+.lar-menu-panel { margin:6px 0 2px; padding:8px 10px; background:#f8fafc; border:1px solid #dce4ec; border-radius:4px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end; }
+.lar-menu-panel[hidden] { display:none !important; }
+.lar-menu-panel .form-group, .lar-menu-panel .shiny-input-container { width:220px; max-width:100%; margin-bottom:0; }
+.lar-menu-panel label { font-size:12px; }
+.lar-graphic-export-options { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 12px; }
+.lar-graphic-export-options .shiny-panel-conditional { display:flex; flex-wrap:wrap; gap:8px 12px; }
+.lar-graphic-export-options .lar-hint { flex-basis:100%; margin:0; }
+@media(max-width:767px) { .lar-toolbar-actions { margin-left:0; } }

@@ -53,16 +53,6 @@
   }
   function installPreferencesHandler() {
     if (!window.Shiny) return;
-    Shiny.addCustomMessageHandler("lar-pairwise-jump", function(block) {
-      var root = byId('pairwise_view');
-      if (!root || !Number.isSafeInteger(Number(block))) return;
-      var target = root.querySelector('[data-lar-block="' + Number(block) + '"]');
-      if (target) {
-        target.scrollIntoView({block:'center',inline:'nearest'});
-        target.classList.add('lar-jump-highlight');
-        window.setTimeout(function(){target.classList.remove('lar-jump-highlight');},2000);
-      }
-    });
     Shiny.addCustomMessageHandler("lar-display-split", function(pct) {
       var split = byId("lar-results-split"), divider = byId("lar-results-divider");
       if (!split || !divider || !Number.isFinite(Number(pct))) return;
@@ -110,4 +100,44 @@
   }
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',installTabListener);
   else installTabListener();
+}());
+
+/* Keep contextual controls mounted; reveal only one panel at a time. */
+(function () {
+  'use strict';
+  function setMenu(button, open) {
+    var panel = document.getElementById(button.getAttribute('data-lar-menu'));
+    if (!panel) return;
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  }
+  function closeMenus(except) {
+    document.querySelectorAll('.lar-menu-button[aria-expanded="true"]').forEach(function (button) {
+      if (button !== except) setMenu(button, false);
+    });
+  }
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('.lar-menu-button');
+    if (button) {
+      var open = button.getAttribute('aria-expanded') !== 'true';
+      closeMenus(button);
+      setMenu(button, open);
+      if (open) window.dispatchEvent(new Event('resize'));
+      return;
+    }
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    var panel = event.target.closest && event.target.closest('.lar-menu-panel');
+    var button = event.target.closest && event.target.closest('.lar-menu-button[aria-expanded="true"]');
+    if (panel) button = Array.from(document.querySelectorAll('.lar-menu-button')).find(function (b) {
+      return b.getAttribute('data-lar-menu') === panel.id;
+    });
+    if (button) { setMenu(button, false); button.focus(); }
+  });
+  function bindTabs() {
+    if (window.jQuery) jQuery(document).on('shown.bs.tab', function () { closeMenus(); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindTabs);
+  else bindTabs();
 }());

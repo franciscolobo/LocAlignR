@@ -65,3 +65,19 @@ test_that('architecture windows retain original HSP identities', {
     expect_match(html,'clip-path=',fixed=TRUE)
   }
 })
+
+test_that('architecture exports both views with native windows, identifiers and legends', {
+  m <- localignr_architecture_model(localignr_alignment_index(.architecture_fixture()),2L)
+  for(mode in c('ribbons','dotplot')) {
+    svg <- localignr_architecture_view(m,mode,'bitscore',query_window=c(60,95),subject_window=c(11,20),export=TRUE)
+    expect_equal(XML::xmlName(XML::xmlRoot(XML::xmlParse(svg,asText=TRUE))),'svg')
+    expect_match(svg,'60–95 of 120 nt',fixed=TRUE)
+    expect_match(svg,'11–20 of 40 aa',fixed=TRUE)
+    expect_match(svg,'data-xml-row="2"',fixed=TRUE)
+    expect_false(grepl('data-xml-row="1"',svg,fixed=TRUE))
+    expect_match(svg,'200–&lt;500',fixed=TRUE)
+    expect_match(svg,'clip-path=',fixed=TRUE)
+  }
+  m$rows <- m$rows[FALSE,]
+  expect_null(localignr_architecture_view(m,export=TRUE))
+})

@@ -65,3 +65,26 @@ test_that('focus controller sets both windows and resets on selection changes', 
     expect_equal(windows(),full)
   })
 })
+
+test_that('compact focus toggle restores full view and resets on selection changes', {
+  shiny::testServer(function(input, output, session) {
+    full <- list(Query=c(1,1000),Subject=c(1,2000))
+    focus <- list(Query=c(191,310),Subject=c(491,610))
+    selection <- shiny::reactiveVal(1L)
+    domain <- shiny::reactive(list(key=selection(),full=full,focus=focus))
+    windows <- localignr_focus_controller(input,output,session,'compact_nav',domain)
+  }, {
+    session$setInputs(compact_nav_toggle=0)
+    expect_equal(windows(),full)
+    session$setInputs(compact_nav_toggle=1)
+    expect_equal(windows(),focus)
+    session$setInputs(compact_nav_toggle=2)
+    expect_equal(windows(),full)
+    session$setInputs(compact_nav_toggle=3)
+    expect_equal(windows(),focus)
+    selection(2L); session$flushReact()
+    expect_equal(windows(),full)
+    session$setInputs(compact_nav_toggle=4)
+    expect_equal(windows(),focus)
+  })
+})

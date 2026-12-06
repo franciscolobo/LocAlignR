@@ -116,8 +116,9 @@ localignr_overview_lanes <- function(start, end) {
   lane
 }
 
-localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence positions', selected_row = NULL, interactive = FALSE, window = NULL) {
+localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence positions', selected_row = NULL, interactive = FALSE, window = NULL, export = FALSE, export_title = "Query HSP overview") {
   t <- htmltools::tags; d <- model$rows; L <- model$query_length
+  if (!nrow(d) && isTRUE(export)) return(NULL)
   if (!nrow(d)) return(t$p(if (model$total_hits > 0) 'No complete hit fits the graphical HSP limit. Narrow the results table filters.' else if (model$invalid_hsps > 0) 'Matching HSPs have invalid query coordinates.' else 'No valid HSPs match these results-table filters.'))
   colors <- localignr_overview_colors(d, scheme)
   # Explicit SVG text construction avoids dependence on a plotting library or browser widget.
@@ -164,6 +165,10 @@ localignr_overview_view <- function(model, scheme = 'identity', unit = 'sequence
     if(h>0 && cov$end[i]>=r[1] && cov$start[i]<=r[2]) pieces <- c(pieces,rect(X(max(cov$start[i],r[1])),base-h,X(min(cov$end[i],r[2])+1)-X(max(cov$start[i],r[1])),h,'#39866d',paste0(fmt(cov$start[i]),'–',fmt(cov$end[i]),': ',cov$count[i],' / ',N,' displayed hits')))
   }
   pieces <- c(pieces,text(x0+w/2,base+25,paste0('Query coordinates (',unit,')'),'middle'))
+  if (isTRUE(export)) return(localignr_graphic_svg(pieces,base+38,export_title,
+    notes=c(sprintf('Query window: %s–%s of %s %s; showing %d of %d matching hits (%d of %d valid HSPs).',fmt(r[1]),fmt(r[2]),fmt(L),unit,N,model$total_hits,nrow(d),model$total_hsps),
+      paste('Color by:',scheme), 'Coverage counts distinct displayed hits. Arrowheads indicate query direction.'),
+    labels=colors$labels,colors=colors$legend))
   svg <- paste0('<svg xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Query HSP overview and coverage" width="960" height="',base+38,'" viewBox="0 0 960 ',base+38,'" style="font:12px sans-serif;fill:#334155;background:#fff">',paste(pieces,collapse=''),'</svg>')
   legend <- lapply(seq_along(colors$labels),function(i) t$span(style='display:inline-block;margin:3px 12px 3px 0;',t$span(style=paste0('display:inline-block;width:12px;height:12px;margin-right:4px;background:',colors$legend[i])),colors$labels[i]))
   t$div(t$p(sprintf('Showing %d of %d matching hits (%d of %d valid HSPs). %d HSPs omitted for invalid query coordinates.',N,model$total_hits,nrow(d),model$total_hsps,model$invalid_hsps)),

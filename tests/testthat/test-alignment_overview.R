@@ -96,3 +96,18 @@ test_that('zoom clips HSPs without changing XML ordinals or coverage model', {
   expect_false(grepl('data-xml-row="2"',html,fixed=TRUE))
   expect_equal(m$coverage$count,c(1,2,1,0))
 })
+
+test_that('overview export retains focus, selected row and visible color legend', {
+  idx <- localignr_alignment_index(.overview_fixture())
+  m <- localignr_overview_prepare(localignr_overview_rows(idx,1,1:3),100)
+  svg <- localignr_overview_view(m,'identity','nt',selected_row=2L,interactive=TRUE,
+    window=c(6,15),export=TRUE,export_title='Query & test')
+  expect_equal(XML::xmlName(XML::xmlRoot(XML::xmlParse(svg,asText=TRUE))),'svg')
+  expect_match(svg,'Query window: 6–15 of 100 nt',fixed=TRUE)
+  expect_match(svg,'Query &amp; test',fixed=TRUE)
+  expect_match(svg,'lar-hsp-selected',fixed=TRUE)
+  expect_match(svg,'75–&lt;100%',fixed=TRUE)
+  expect_match(svg,'Displayed-hit coverage',fixed=TRUE)
+  m$rows <- m$rows[FALSE,]
+  expect_null(localignr_overview_view(m,export=TRUE))
+})

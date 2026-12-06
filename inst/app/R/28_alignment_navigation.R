@@ -46,19 +46,28 @@ localignr_focus_controller <- function(input, output, session, prefix, domain) {
     d <- domain(); old <- state()
     if (!is.null(old) && identical(old$key,d$key) && !is.null(d$focus)) d$focus else d$full
   })
-  shiny::observeEvent(input[[id('focus')]], {
+  focus_selected <- function() {
     d <- domain()
     if (is.null(d$focus)) {
       shiny::showNotification('Select an HSP visible in this view before focusing.',type='message')
       return()
     }
     state(list(key=d$key))
-  },ignoreInit=TRUE)
+  }
+  # Preserve the existing controller events for tests and callers.
+  shiny::observeEvent(input[[id('focus')]], focus_selected(),ignoreInit=TRUE)
   shiny::observeEvent(input[[id('full')]], state(NULL),ignoreInit=TRUE)
+  shiny::observeEvent(input[[id('toggle')]], {
+    if (!is.null(state())) state(NULL) else focus_selected()
+  },ignoreInit=TRUE)
+  shiny::observe({
+    shiny::updateActionButton(session,id('toggle'),
+      label=if(is.null(state())) 'Focus' else 'Full view')
+  })
   output[[id('status')]] <- shiny::renderText({
     d <- domain(); windows <- current()
     fmt <- function(r) paste(format(r,scientific=FALSE,trim=TRUE),collapse='–')
-    if (identical(windows,d$full)) return('Showing full sequence coordinates.')
+    if (identical(windows,d$full)) return('')
     paste('Focused:',paste(paste(names(windows),vapply(windows,fmt,character(1))),collapse=' · '))
   })
   current
