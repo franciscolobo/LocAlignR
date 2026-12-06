@@ -1,5 +1,7 @@
 # Installation and troubleshooting
 
+> These instructions describe the published stable 0.3.0 release. Development 0.4.0 packaging and platform checks are pending.
+
 ## Windows
 
 Use the Windows x86-64 installer from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). Windows 10 version 1809 or later and Windows 11 are the intended targets. Internet access and sufficient local disk space are required. The installer runs without elevation, subject to local IT policy.
