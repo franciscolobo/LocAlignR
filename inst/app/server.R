@@ -31,6 +31,7 @@ source("R/04_alignment_results.R")
 source("R/29_alignment_xml_reader.R")
 source("R/30_alignment_graphic_export.R")
 source("R/31_alignment_data_export.R")
+source("R/32_alignment_html_report.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
 source("R/07_makeseqdb.R")
@@ -1342,6 +1343,29 @@ server <- function(input, output, session) {
   output$download_results_tsv <- downloadHandler(
     filename=function() "LocAlignR-results.tsv",
     content=function(file) localignr_write_delimited(export_results_data(),file,sep="\t"))
+
+  # ---- Enhanced standalone report (legacy report remains available) ----
+  observeEvent(input$configure_html_report, {
+    showModal(modalDialog(title="Export HTML report",
+      radioButtons("report_scope", "Report scope", c("Selected HSP"="hsp", "Selected hit"="hit", "Query of selected hit"="query", "Filtered results"="filtered", "Complete search"="all"), selected="query"),
+      checkboxGroupInput("report_sections", "Include in report", localignr_report_sections(), selected=unname(localignr_report_sections())),
+      tags$p(class="lar-hint", "All scoped HSPs are included in the results table if selected. Figures are limited to 20 queries and 40 hits; pairwise views to 100 HSPs or 100,000 alignment columns. The report labels these limits."),
+      footer=tagList(modalButton("Close"),downloadButton("download_enhanced_report","Download HTML report")),easyClose=TRUE))
+  })
+  output$download_enhanced_report <- downloadHandler(
+    filename=function() paste0("LocAlignR-report-",format(Sys.time(),"%Y%m%d_%H%M%S"),".html"),
+    content=function(file) {
+      tryCatch({
+        req(xml_current())
+        localignr_write_enhanced_report(file,xml_current(),parsedresults(),subject_meta(),alignment_index(),
+          scope=input$report_scope %||% "query", selected=workspace_anchor(), filtered=input$alignmentResults_rows_all,
+          sections=input$report_sections %||% character(), overview_color=input$overview_color %||% "identity",
+          overview_sort=input$overview_sort %||% "bitscore",overview_limit=input$overview_limit %||% 30L,
+          architecture_color=input$architecture_color %||% "identity",scheme=input$pairwise_scheme %||% "match",
+          width=input$pairwise_width %||% 40L,font=input$pairwise_font %||% 13L,
+          annotation_database=if(is.null(result_db())) NULL else result_db()$name)
+      }, error=function(e) { shiny::showNotification(conditionMessage(e),type="error"); stop(e) })
+    })
 
   # ---- Download HTML report ----
   output$download_report <- downloadHandler(
