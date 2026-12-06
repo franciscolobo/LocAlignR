@@ -100,8 +100,8 @@ localignr_write_enhanced_report <- function(file, xml_doc, df, subject_meta, ind
         m$rows <- m$rows[m$rows$xml_row %in% rows,,drop=FALSE]
         m$total <- sum(localignr_pairwise_siblings(index,r) %in% rows); m$omitted <- m$total-nrow(m$rows)
         detail(paste('Query',index$keys$query_iteration[r],'· Hit',index$keys$hit_index[r],m$subject_id),
-          localignr_report_svg(localignr_architecture_view(m,'ribbons',architecture_color,export=TRUE),paste0('r',r)),
-          localignr_report_svg(localignr_architecture_view(m,'dotplot',architecture_color,export=TRUE),paste0('d',r)))
+          localignr_report_svg(localignr_architecture_view(m,'ribbons',architecture_color,selected=NA_integer_,export=TRUE,emphasis='all'),paste0('r',r)),
+          localignr_report_svg(localignr_architecture_view(m,'dotplot',architecture_color,selected=NA_integer_,export=TRUE,emphasis='all'),paste0('d',r)))
       }))
   }
   if ('pairwise' %in% sections) {

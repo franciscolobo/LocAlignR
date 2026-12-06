@@ -295,7 +295,7 @@ render_alignment_for_row <- function(xml_doc, row_index, width = 40, index = NUL
   hsp <- localignr_alignment_hsp(index, row_index)
   wrap_alignment_with_coords(hsp$qseq, hsp$mid, hsp$hseq,
                              hsp$q_from, hsp$q_to, hsp$h_from, hsp$h_to,
-                             width = width, program = hsp$program)
+                             width = width, program = hsp$program, q_frame=hsp$q_frame, h_frame=hsp$h_frame)
 }
 
 align_strings <- function(xml_doc, width = 40) {

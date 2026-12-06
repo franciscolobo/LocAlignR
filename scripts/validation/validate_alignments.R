@@ -87,11 +87,14 @@ validate_xml <- function(path, program, app, check, output, reference=NULL, expo
     if(!is.na(r$gaps)) ck('gaps from residues',sum(q=='-' | s=='-'),r$gaps)
     ck('coverage percent',100*(abs(r$q_to-r$q_from)+1)/r$query_length,ex$query_span_pct[i])
     ck('identity percent',100*r$identity/r$alignment_length,ex$identity_pct[i])
-    m <- app$localignr_alignment_columns(h$qseq,h$mid,h$hseq,h$q_from,h$q_to,h$h_from,h$h_to,program)
+    m <- app$localignr_alignment_columns(h$qseq,h$mid,h$hseq,h$q_from,h$q_to,h$h_from,h$h_to,program,h$q_frame,h$h_frame)
     ck('masked identity display classification',counts$masked,sum(m$columns$match_class=='masked identity'))
     for (axis in 1:2) {
       side <- c('query','subject')[axis]; seq <- list(q,s)[[axis]]
       endpoints <- if(axis==1) c(r$q_from,r$q_to) else c(r$h_from,r$h_to)
+      frame <- if(axis==1) r$q_frame else r$h_frame
+      if(step[axis]==3L && is.finite(frame) && abs(frame) %in% 1:3)
+        endpoints <- sort(endpoints,decreasing=frame<0)
       # Independent coordinate oracle expands the native interval into codons/residues.
       native <- seq.int(endpoints[1],endpoints[2]); keep <- which(seq!='-')
       ck(paste(side,'native span'),length(keep)*step[axis],length(native))
@@ -143,6 +146,18 @@ validate_xml <- function(path, program, app, check, output, reference=NULL, expo
       model <- app$localignr_architecture_model(idx,ix[1]); a <- model$rows
       check(paste('architecture rows',q,hit),ix,a$xml_row)
       for (f in c('q_from','q_to','h_from','h_to')) check(paste('architecture',q,hit,f),vapply(rr[ix],`[[`,numeric(1),f),a[[f]])
+      for (axis in 1:2) {
+        prefix <- c('q','h')[axis]
+        expected <- t(vapply(rr[ix],function(r) {
+          xy <- c(r[[paste0(prefix,'_from')]],r[[paste0(prefix,'_to')]])
+          frame <- r[[paste0(prefix,'_frame')]]
+          if(step[axis]==3L && is.finite(frame) && abs(frame) %in% 1:3)
+            xy <- sort(xy,decreasing=frame<0)
+          xy
+        },numeric(2)))
+        check(paste('architecture directed start',q,hit,prefix),expected[,1],a[[paste0(prefix,'_start')]])
+        check(paste('architecture directed end',q,hit,prefix),expected[,2],a[[paste0(prefix,'_end')]])
+      }
       if(exports && hit==hi[rows[1]]) for(mode in c('ribbons','dotplot')) {
         svg <- app$localignr_architecture_view(model,mode=mode,export=TRUE)
         tree <- XML::xmlParse(svg,asText=TRUE,useInternalNodes=TRUE)

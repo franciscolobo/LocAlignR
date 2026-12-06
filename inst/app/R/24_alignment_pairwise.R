@@ -30,7 +30,7 @@ localignr_pairwise_siblings <- function(index, row) {
 
 localignr_pairwise_text <- function(hsp, width=40L) {
   wrap_alignment_with_coords(hsp$qseq, hsp$mid, hsp$hseq, hsp$q_from, hsp$q_to,
-                             hsp$h_from, hsp$h_to, width=width, program=hsp$program)
+                             hsp$h_from, hsp$h_to, width=width, program=hsp$program, q_frame=hsp$q_frame, h_frame=hsp$h_frame)
 }
 
 localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
@@ -58,7 +58,7 @@ localignr_pairwise_view <- function(hsp, scheme='match', width=40L, font=13L) {
   }
   if (scheme=='plain') return(fallback())
   model <- tryCatch(localignr_alignment_columns(hsp$qseq,hsp$mid,hsp$hseq,hsp$q_from,hsp$q_to,
-                    hsp$h_from,hsp$h_to,hsp$program), error=function(e) NULL)
+                    hsp$h_from,hsp$h_to,hsp$program,hsp$q_frame,hsp$h_frame), error=function(e) NULL)
   if (is.null(model)) return(fallback())
   cols <- model$columns
   # Avoid creating unbounded DOM nodes for unusually long genomic HSPs.

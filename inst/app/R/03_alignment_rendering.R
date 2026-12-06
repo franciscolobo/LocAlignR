@@ -34,7 +34,7 @@ wrap_alignment <- function(q, m, h, width = 40) {
 # Displays alignment plus coordinates
 wrap_alignment_with_coords <- function(qseq, mid, hseq,
                                        q_from, q_to, h_from, h_to,
-                                       width = 40, program = NA_character_) {
+                                       width = 40, program = NA_character_, q_frame=NA_real_, h_frame=NA_real_) {
   if (length(width) != 1L || !is.finite(width) || width < 1 || width != floor(width))
     stop("Alignment width must be a positive integer.")
   if (length(qseq) != 1L || length(hseq) != 1L || is.na(qseq) || is.na(hseq) ||
@@ -43,7 +43,7 @@ wrap_alignment_with_coords <- function(qseq, mid, hseq,
   if (length(endpoints) != 4L || any(!is.finite(endpoints))) return("Alignment coordinates are missing.")
   if (nchar(qseq) != nchar(hseq)) return("Alignment sequences have different lengths.")
   model <- localignr_alignment_columns(qseq, mid, hseq, endpoints[1L], endpoints[2L],
-                                       endpoints[3L], endpoints[4L], program)
+                                       endpoints[3L], endpoints[4L], program, q_frame, h_frame)
   cols <- model$columns
   coord <- function(x, first = TRUE) {
     x <- x[!is.na(x)]

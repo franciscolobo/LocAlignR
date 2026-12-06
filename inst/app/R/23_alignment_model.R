@@ -47,6 +47,20 @@ localignr_alignment_steps <- function(program) {
          c(NA_integer_, NA_integer_))
 }
 
+# Translated XML may report ascending native bounds even for negative frames.
+# Preserve raw fields elsewhere; use oriented endpoints only for display/mapping.
+localignr_alignment_direction <- function(from, to, frame=NA_real_, translated=FALSE) {
+  if (!length(frame)) frame <- NA_real_
+  use_frame <- is.finite(frame) & frame %in% c(-3,-2,-1,1,2,3) &
+    (isTRUE(translated) | from==to)
+  ifelse(use_frame, sign(frame), ifelse(to<from,-1,1))
+}
+localignr_alignment_oriented <- function(from,to,frame=NA_real_,translated=FALSE) {
+  direction <- localignr_alignment_direction(from,to,frame,translated)
+  list(from=ifelse(direction<0,pmax(from,to),pmin(from,to)),
+       to=ifelse(direction<0,pmin(from,to),pmax(from,to)),direction=direction)
+}
+
 # Each non-gap column has inclusive biological start/end coordinates.
 # Invalid or unsupported spans never produce invented coordinates.
 localignr_alignment_axis <- function(residues, from, to, step = NA_integer_) {
@@ -75,7 +89,8 @@ localignr_alignment_axis <- function(residues, from, to, step = NA_integer_) {
 }
 
 localignr_alignment_columns <- function(qseq, mid, hseq, q_from, q_to,
-                                        h_from, h_to, program = NA_character_) {
+                                        h_from, h_to, program = NA_character_,
+                                        q_frame=NA_real_, h_frame=NA_real_) {
   present <- function(x) length(x) == 1L && !is.na(x) && nzchar(x)
   if (!present(qseq) || !present(hseq)) stop("Alignment sequence is missing.")
   if (nchar(qseq) != nchar(hseq)) stop("Alignment sequences have different lengths.")
@@ -87,8 +102,10 @@ localignr_alignment_columns <- function(qseq, mid, hseq, q_from, q_to,
   h <- strsplit(hseq, "", fixed = TRUE)[[1L]]
   m <- strsplit(mid, "", fixed = TRUE)[[1L]]
   steps <- localignr_alignment_steps(program)
-  qa <- localignr_alignment_axis(q, q_from, q_to, steps[1L])
-  ha <- localignr_alignment_axis(h, h_from, h_to, steps[2L])
+  qe <- localignr_alignment_oriented(q_from,q_to,q_frame,isTRUE(steps[1L]==3L))
+  he <- localignr_alignment_oriented(h_from,h_to,h_frame,isTRUE(steps[2L]==3L))
+  qa <- localignr_alignment_axis(q, qe$from, qe$to, steps[1L])
+  ha <- localignr_alignment_axis(h, he$from, he$to, steps[2L])
   cls <- ifelse(q == "-" | h == "-", "gap",
                 ifelse(toupper(q) == toupper(h), "identity",
                        ifelse(mid_valid & m == "+", "positive", "mismatch")))
