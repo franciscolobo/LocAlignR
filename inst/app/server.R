@@ -23,6 +23,8 @@ source("R/02_user_db_registry.R")
 source("R/23_alignment_model.R")
 source("R/03_alignment_rendering.R")
 source("R/24_alignment_pairwise.R")
+source("R/25_alignment_overview.R")
+source("R/26_alignment_workspace.R")
 source("R/04_alignment_results.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
@@ -781,6 +783,54 @@ server <- function(input, output, session) {
     out
   })
 
+  # ---- Results workspace selection (XML-local HSP ordinals) ----
+  workspace_order <- reactive(localignr_workspace_order(alignment_index()))
+  workspace_hit_order <- reactive(localignr_workspace_hit_order(alignment_index(),workspace_order()))
+  workspace_anchor <- reactiveVal(NULL)
+  workspace_proxy <- DT::dataTableProxy("alignmentResults", session=session)
+  observeEvent(xml_current(), {
+    workspace_anchor(NULL)
+    if (is.null(xml_current())) return()
+    ranked <- workspace_order()
+    if (length(ranked)) workspace_anchor(ranked[1L])
+    shiny::updateTabsetPanel(session, "main_tabs", selected="Alignment results")
+    shiny::updateTabsetPanel(session, "alignment_inspector", selected="pairwise")
+  }, ignoreNULL=FALSE, priority=100)
+  workspace_choose <- function(row, open=FALSE, sync=FALSE) {
+    req(xml_current())
+    if (!localignr_workspace_valid_row(row, nrow(alignment_index()$keys))) return(invisible(NULL))
+    workspace_anchor(as.integer(row))
+    query <- as.character(alignment_index()$keys$query_iteration[row])
+    if (!is.null(input$overview_query) && !identical(input$overview_query,query))
+      shiny::updateSelectInput(session,"overview_query",selected=query)
+    if (sync) DT::selectRows(workspace_proxy, as.integer(row))
+    if (open) shiny::updateTabsetPanel(session,"alignment_inspector",selected="pairwise")
+  }
+  observeEvent(input$alignmentResults_rows_selected, {
+    if (!identical(as.integer(input$alignmentResults_rows_selected),workspace_anchor()))
+      workspace_choose(input$alignmentResults_rows_selected,open=TRUE)
+  }, ignoreNULL=TRUE)
+  observeEvent(input$workspace_inspect, {
+    workspace_choose(input$workspace_inspect, open=TRUE, sync=TRUE)
+  })
+  observeEvent(input$workspace_overview_hsp, {
+    req(xml_current())
+    row <- input$workspace_overview_hsp
+    if (isTRUE(row %in% overview_data()$rows$xml_row)) workspace_choose(row, open=TRUE, sync=TRUE)
+  })
+  observeEvent(input$workspace_previous, {
+    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),pairwise_anchor(),-1L),open=TRUE,sync=TRUE)
+  })
+  observeEvent(input$workspace_next, {
+    workspace_choose(localignr_workspace_step(alignment_index(),workspace_hit_order(),pairwise_anchor(),1L),open=TRUE,sync=TRUE)
+  })
+  output$workspace_counts <- renderText({
+    if (is.null(xml_current())) return("Run a search or load alignment XML to begin.")
+    idx <- alignment_index(); k <- idx$keys
+    sprintf("%s · %d queries with hits · %d hits · %d HSPs", toupper(idx$program),
+      length(unique(k$query_iteration)), nrow(unique(k[c("query_iteration","hit_index")])), nrow(k))
+  })
+
   # ---- Results table ----
   output$alignmentResults <- renderDT({
     df <- parsedresults()
@@ -792,7 +842,12 @@ server <- function(input, output, session) {
     on.exit(shinybusy::remove_modal_spinner(), add = TRUE)
 
     render_alignment_results_dt(df = df, subject_meta = subject_meta(),
-                                taxonomy_columns = input$taxonomy_result_columns %||% character())
+                                taxonomy_columns = input$taxonomy_result_columns %||% character(),
+                                workspace=list(identity=localignr_workspace_identity(alignment_index()),
+                                  span=localignr_workspace_span(alignment_index()),
+                                  query_no=alignment_index()$keys$query_iteration,
+                                  description=vapply(alignment_index()$hit,localignr_alignment_text,character(1),tag="Hit_def"),
+                                  selected=isolate(workspace_anchor())))
   })
  
   # ---- Exploratory taxonomy summaries (never mutate parsedresults()) ----
@@ -1037,10 +1092,51 @@ server <- function(input, output, session) {
     content = function(file) utils::write.table(taxonomy_subset_rows(), file, sep = "\t",
                                                quote = TRUE, row.names = FALSE, na = ""))
 
+  # ---- Query-coordinate HSP overview (DT row indices are XML ordinals) ----
+  overview_queries <- reactive(localignr_overview_queries(alignment_index()))
+  output$overview_query_ui <- renderUI({
+    q <- overview_queries()
+    shiny::validate(shiny::need(nrow(q) > 0L, "No returned alignments."))
+    label <- ifelse(is.na(q$label), "(unknown query)", q$label)
+    labels <- paste0("Query ", q$query_iteration, ": ", ifelse(nchar(label)>70, paste0(substr(label,1,67),"…"),label))
+    anchor <- isolate(workspace_anchor())
+    selected <- if (localignr_workspace_valid_row(anchor,nrow(alignment_index()$keys))) as.character(alignment_index()$keys$query_iteration[anchor]) else as.character(q$query_iteration[1L])
+    selectInput("overview_query", "Query", choices = stats::setNames(as.character(q$query_iteration), labels), selected=selected, selectize=FALSE)
+  })
+  overview_data <- reactive({
+    q <- overview_queries()
+    shiny::validate(shiny::need(nrow(q) > 0L, "No returned alignments."))
+    choice <- match(input$overview_query %||% as.character(q$query_iteration[1L]), as.character(q$query_iteration))
+    if (is.na(choice)) choice <- 1L
+    L <- q$length[choice]
+    shiny::validate(shiny::need(is.finite(L) && L >= 1 && L == floor(L), "Query length unavailable in XML."))
+    # Default to the XML itself; DT filter synchronization is opt-in.
+    filtered <- identical(input$overview_scope, "filtered")
+    rows <- localignr_overview_scope_rows(alignment_index(), filtered,
+      if (filtered) input$alignmentResults_rows_all else NULL)
+    scheme <- input$overview_color %||% "identity"
+    d <- localignr_overview_rows(alignment_index(), q$query_iteration[choice], rows,
+      if (identical(scheme, "taxonomy")) subject_meta() else NULL)
+    localignr_overview_prepare(d, L, input$overview_sort %||% "bitscore", input$overview_limit %||% 30L)
+  })
+  output$alignment_overview <- renderUI({
+    if (identical(input$overview_scope, "filtered") &&
+        is.null(input$alignmentResults_rows_all)) {
+      return(shiny::tags$p("No matching table rows reported (or table filters are not synchronized yet). Choose All returned hits to view the XML directly."))
+    }
+    model <- overview_data()
+    program <- alignment_index()$program
+    unit <- if (isTRUE(program %in% c("blastn", "blastx", "tblastx"))) "nt" else if (isTRUE(program %in% c("blastp", "tblastn"))) "aa" else "sequence positions"
+    localignr_overview_view(model, input$overview_color %||% "identity", unit,
+      selected_row=workspace_anchor(), interactive=TRUE)
+  })
+
   # ---- Pairwise alignment viewer ----
   pairwise_anchor <- reactive({
-    sel <- input$alignmentResults_rows_selected
-    req(length(sel) == 1L, is.finite(sel), sel >= 1L, sel <= nrow(alignment_index()$keys))
+    req(xml_current())
+    sel <- workspace_anchor()
+    if (!localignr_workspace_valid_row(sel, nrow(alignment_index()$keys))) sel <- head(workspace_order(),1L)
+    req(length(sel)==1L)
     as.integer(sel)
   })
   output$pairwise_hsp_ui <- renderUI({
@@ -1057,13 +1153,32 @@ server <- function(input, output, session) {
     choice <- match(input$pairwise_hsp %||% "",values)
     if (length(choice)==1L && !is.na(choice)) rows[choice] else anchor
   })
+  observeEvent(input$pairwise_hsp, {
+    row <- pairwise_row()
+    if (!identical(row, pairwise_anchor())) workspace_choose(row,sync=TRUE)
+  })
   pairwise_hsp <- reactive(localignr_alignment_hsp(alignment_index(), pairwise_row()))
+  output$workspace_selected <- renderUI({
+    if (is.null(xml_current()) || !nrow(alignment_index()$keys)) return(tags$p(class="lar-hint", "No alignment selected. Run or load a search with hits."))
+    h <- pairwise_hsp(); rank <- localignr_workspace_hit_position(alignment_index(),workspace_hit_order(),pairwise_row())
+    tags$div(class="lar-selected",
+      tags$strong(paste("Subject:",h$subject_id)),
+      tags$div(class="lar-hint", paste0("Query ", h$key$query_iteration, " · Hit ", h$key$hit_index,
+        " · HSP ", h$key$hsp_index, " · Navigation: ",rank," of ",length(workspace_hit_order())," returned hits (best HSP score order)")),
+      tags$div(class="lar-query-description", title=h$query_id, paste("Query:",h$query_id)))
+  })
+  output$workspace_metrics <- renderUI({
+    localignr_workspace_metrics(pairwise_hsp())
+  })
   output$pairwise_scheme_ui <- renderUI({
     selectInput("pairwise_scheme", "Color scheme", localignr_pairwise_schemes(alignment_index()$program))
   })
   output$clicked <- renderTable({
     row <- parsedresults()[pairwise_row(), , drop=FALSE]
-    render_clicked_summary_table(row=row, subject_meta=subject_meta())
+    details <- render_clicked_summary_table(row=row, subject_meta=subject_meta())
+    plain <- details$Field!="Hit ID"
+    details$Value[plain] <- as.character(htmltools::htmlEscape(details$Value[plain]))
+    details
   }, rownames=FALSE, colnames=FALSE, sanitize.text.function=function(x) x)
   output$alignment <- renderText({
     localignr_pairwise_text(pairwise_hsp(), input$pairwise_width %||% 40L)

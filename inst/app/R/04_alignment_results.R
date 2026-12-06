@@ -120,7 +120,7 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   )
 }
 
-.render_blast_results_dt_impl <- function(df, subject_meta, taxonomy_columns = character()) {
+.render_blast_results_dt_impl <- function(df, subject_meta, taxonomy_columns = character(), workspace = NULL) {
   merged <- localignr_join_subject_meta(df, subject_meta)
 
   right_cols <- setdiff(names(merged), names(df))
@@ -174,6 +174,20 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   taxonomy_columns <- intersect(taxonomy_columns, grep("^taxon_", names(merged), value = TRUE))
   for (nm in taxonomy_columns) display[[nm]] <- merged[[nm]]
   cols <- c(cols, stats::setNames(sub("^taxon_", "Taxon ", taxonomy_columns), taxonomy_columns))
+  if (!is.null(workspace)) {
+    display$inspect <- sprintf('<button type="button" class="btn btn-default btn-xs lar-inspect-row" data-xml-row="%d" aria-label="View HSP %d">View</button>', seq_len(nrow(display)), seq_len(nrow(display)))
+    display$identity <- workspace$identity
+    display$pct_cov <- workspace$span
+    display$query_no <- workspace$query_no
+    description <- workspace$description
+    show_desc <- !is.na(description) & nzchar(description) & description != df$hit_ID
+    show_desc[is.na(show_desc)] <- FALSE
+    display$hit_ID[show_desc] <- paste0(display$hit_ID[show_desc],
+      '<span class="lar-hit-description" title="',
+      htmltools::htmlEscape(description[show_desc], attribute=TRUE), '">',
+      htmltools::htmlEscape(description[show_desc]), '</span>')
+    cols <- c(inspect="Inspect", query_no="Query", hit_ID="Hit ID", identity="Identity (%)", pct_cov="Query span (%)", bitscore="Bit Score", eval="e-value", cols[!names(cols) %in% c("hit_ID","pct_cov","bitscore","eval")])
+  }
   display <- display[names(cols)]
 
   # e-value is a raw double, so browsers display its full imprecise binary
@@ -184,36 +198,42 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   # JS renderer to *display* it via toExponential(2) -- e.g. "3.70e-158".
   eval_col_index <- which(names(cols) == "eval")
 
-  DT::datatable(
+  defs <- list(list(targets=eval_col_index, render=DT::JS(
+    "function(data, type, row) {",
+    "  if (type !== 'display' || data === null) return data;",
+    "  return Number(data).toExponential(2);", "}")))
+  opts <- list(pageLength=10, searchHighlight=TRUE, columnDefs=defs,
+    drawCallback=DT::JS("$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});"))
+  if (!is.null(workspace)) {
+    hidden <- which(names(cols) %in% c("query_ID","hsp_q_begin","hsp_q_end","hsp_h_begin","hsp_h_end","hit_length"))
+    opts$columnDefs <- c(defs, list(list(targets=c(0L,hidden), visible=FALSE),
+      list(targets=c(0L,which(names(cols)=="inspect")), orderable=FALSE, searchable=FALSE)))
+    percent_bar <- DT::JS("function(data,type){",
+      "if(type !== 'display' || data === null || data === '') return data;",
+      "var n=Number(data); if(!Number.isFinite(n)) return '';",
+      "return '<span class=\"lar-pct\" style=\"--lar-pct:'+Math.max(0,Math.min(100,n))+'%\">'+n.toFixed(1)+'%</span>';", "}")
+    opts$columnDefs <- c(opts$columnDefs,list(list(targets=which(names(cols) %in% c("identity","pct_cov")),render=percent_bar)))
+    opts$order <- list(list(which(names(cols)=="bitscore"), "desc"), list(eval_col_index,"asc"))
+    opts$scrollX <- TRUE
+    opts$dom <- "Blfrtip"
+    opts$buttons <- list(list(extend="colvis",text="Columns"))
+    opts$pageLength <- 5L
+    opts$lengthMenu <- c(5L,10L,25L,50L)
+  }
+  widget <- DT::datatable(
     display,
     colnames = unname(cols),
-    escape = setdiff(c(" ", unname(cols)), "Hit ID"),    
-    selection = "single",
+    escape = setdiff(c(" ", unname(cols)), c("Hit ID", "Inspect")),
+    selection = if (is.null(workspace)) "single" else list(mode="single", selected=workspace$selected),
     filter = "top",
-    options = list(
-      pageLength = 10,
-      searchHighlight = TRUE,
-      columnDefs = list(
-        list(
-          targets = eval_col_index,
-          render = DT::JS(
-            "function(data, type, row) {",
-            "  if (type !== 'display' || data === null) return data;",
-            "  return Number(data).toExponential(2);",
-            "}"
-          )
-        )
-      ),
-      drawCallback = DT::JS(
-        "$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});"
-      )
-    )
-  ) |>
-    DT::formatRound("pct_cov", digits = 2)
+    extensions = if (is.null(workspace)) NULL else "Buttons",
+    options = opts
+  )
+  if (is.null(workspace)) DT::formatRound(widget, "pct_cov", digits = 2) else widget
 }
 
-render_alignment_results_dt <- function(df, subject_meta, taxonomy_columns = character()) {
-  .render_blast_results_dt_impl(df = df, subject_meta = subject_meta, taxonomy_columns = taxonomy_columns)
+render_alignment_results_dt <- function(df, subject_meta, taxonomy_columns = character(), workspace = NULL) {
+  .render_blast_results_dt_impl(df = df, subject_meta = subject_meta, taxonomy_columns = taxonomy_columns, workspace = workspace)
 }
 
 render_blast_results_dt <- function(df, subject_meta) {
