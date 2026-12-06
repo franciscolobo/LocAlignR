@@ -22,6 +22,7 @@ source("R/01_metadata.R")
 source("R/02_user_db_registry.R")
 source("R/23_alignment_model.R")
 source("R/03_alignment_rendering.R")
+source("R/24_alignment_pairwise.R")
 source("R/04_alignment_results.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
@@ -1036,31 +1037,53 @@ server <- function(input, output, session) {
     content = function(file) utils::write.table(taxonomy_subset_rows(), file, sep = "\t",
                                                quote = TRUE, row.names = FALSE, na = ""))
 
-  # ---- Clicked row summary ----
-  output$clicked <- renderTable({
+  # ---- Pairwise alignment viewer ----
+  pairwise_anchor <- reactive({
     sel <- input$alignmentResults_rows_selected
-    req(length(sel) == 1)
-    
-    df <- parsedresults()
-    row <- df[sel, , drop = FALSE]
-    
-    render_clicked_summary_table(row = row, subject_meta = subject_meta())
-  },
-  rownames = FALSE,
-  colnames = FALSE,
-  sanitize.text.function = function(x) x)
-  
-  # ---- Alignment text ----
-  output$alignment <- renderText({
-    sel <- input$alignmentResults_rows_selected
-    req(length(sel) == 1)
-    
-    x <- xml_current()
-    req(!is.null(x))
-    
-    render_alignment_for_row(xml_doc = x, row_index = sel, width = 40, index = alignment_index())
+    req(length(sel) == 1L, is.finite(sel), sel >= 1L, sel <= nrow(alignment_index()$keys))
+    as.integer(sel)
   })
-  
+  output$pairwise_hsp_ui <- renderUI({
+    anchor <- pairwise_anchor()
+    idx <- alignment_index()
+    rows <- localignr_pairwise_siblings(idx, anchor)
+    choices <- setNames(paste(anchor, rows, sep=":"), paste("HSP", idx$keys$hsp_index[rows]))
+    selectInput("pairwise_hsp", "HSP within selected hit", choices, selected=paste(anchor,anchor,sep=":"))
+  })
+  pairwise_row <- reactive({
+    anchor <- pairwise_anchor()
+    rows <- localignr_pairwise_siblings(alignment_index(), anchor)
+    values <- paste(anchor,rows,sep=":")
+    choice <- match(input$pairwise_hsp %||% "",values)
+    if (length(choice)==1L && !is.na(choice)) rows[choice] else anchor
+  })
+  pairwise_hsp <- reactive(localignr_alignment_hsp(alignment_index(), pairwise_row()))
+  output$pairwise_scheme_ui <- renderUI({
+    selectInput("pairwise_scheme", "Color scheme", localignr_pairwise_schemes(alignment_index()$program))
+  })
+  output$clicked <- renderTable({
+    row <- parsedresults()[pairwise_row(), , drop=FALSE]
+    render_clicked_summary_table(row=row, subject_meta=subject_meta())
+  }, rownames=FALSE, colnames=FALSE, sanitize.text.function=function(x) x)
+  output$alignment <- renderText({
+    localignr_pairwise_text(pairwise_hsp(), input$pairwise_width %||% 40L)
+  })
+  output$pairwise_view <- renderUI({
+    localignr_pairwise_view(pairwise_hsp(), input$pairwise_scheme %||% "match",
+                           input$pairwise_width %||% 40L, input$pairwise_font %||% 13L)
+  })
+  output$pairwise_download <- downloadHandler(
+    filename=function() "LocAlignR-pairwise-alignment.html",
+    content=function(file) {
+      hsp <- pairwise_hsp()
+      htmltools::save_html(htmltools::tags$div(
+        htmltools::tags$h2("LocAlignR pairwise alignment"),
+        htmltools::tags$p(paste("Query:",hsp$query_id)),
+        htmltools::tags$p(paste("Subject:",hsp$subject_id)),
+        localignr_pairwise_view(hsp,input$pairwise_scheme %||% "match",
+                              input$pairwise_width %||% 40L,input$pairwise_font %||% 13L)),file=file)
+    })
+
   # ---- Download HTML report ----
   output$download_report <- downloadHandler(
     filename = function() {

@@ -1,0 +1,3 @@
+# Phase 1 — Pairwise viewer
+
+Adds identity/positive/mismatch/gap coloring, fixed amino-acid property and Clustal-style palettes (not consensus-dependent ClustalX), font and block width controls, native coordinate tooltips, within-hit HSP selection, plain selectable text and selected-HSP standalone HTML export. Existing full search HTML and Excel reports remain unchanged until the export phase. The viewer uses the Phase 0 model; no additional alignment or dependency. Unknown programs offer match/plain only. Long HSPs (>20,000 columns) use complete plain text to limit browser DOM size. Missing midlines do not imply positive substitutions. Browser testing and R tests are required on the development machine.

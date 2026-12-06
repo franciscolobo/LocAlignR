@@ -66,6 +66,7 @@ for (.f in c(
   "02_user_db_registry.R",
   "23_alignment_model.R",
   "03_alignment_rendering.R",
+  "24_alignment_pairwise.R",
   "04_alignment_results.R",
   "05_blast_run.R",
   "06_diamond_run.R",

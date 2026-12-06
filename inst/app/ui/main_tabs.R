@@ -14,8 +14,15 @@ main_tabs <- function() {
       uiOutput("taxonomy_columns_ui"),
       DTOutput("alignmentResults"),
       hr(),
-      p("Alignment:", tableOutput("clicked")),
-      verbatimTextOutput("alignment")
+      h4("Pairwise alignment"),
+      p("Select a result row to inspect its alignment."),
+      fluidRow(column(6, uiOutput("pairwise_hsp_ui")), column(6, uiOutput("pairwise_scheme_ui"))),
+      fluidRow(column(6, sliderInput("pairwise_width", "Columns per block", min=20, max=120, value=40, step=10)),
+               column(6, sliderInput("pairwise_font", "Font size (px)", min=10, max=22, value=13))),
+      tableOutput("clicked"),
+      uiOutput("pairwise_view"),
+      downloadButton("pairwise_download", "Download selected alignment (HTML)"),
+      tags$details(tags$summary("Plain text (select and copy)"), verbatimTextOutput("alignment"))
     ),
 
     tabPanel(
