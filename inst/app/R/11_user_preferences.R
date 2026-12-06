@@ -54,7 +54,7 @@ localignr_display_defaults <- function() {
   list(columns=c("hit_ID", "query_no", "identity", "pct_cov", "bitscore", "eval", "taxon_name"),
        page_size=10L, bars=TRUE, scheme="match", width=40L, font=13L,
        overview_color="identity", overview_sort="bitscore", overview_limit=30L,
-       overview_scope="all", auto_select=TRUE, inspector="pairwise", split=40L)
+       overview_scope="all", architecture_mode="ribbons", architecture_color="identity", auto_select=TRUE, inspector="pairwise", split=40L)
 }
 localignr_normalize_display <- function(x=NULL) {
   d <- localignr_display_defaults()
@@ -81,8 +81,10 @@ localignr_normalize_display <- function(x=NULL) {
   d$overview_sort <- enum(x$overview_sort,c("identity","bitscore","evalue","coverage"),d$overview_sort)
   d$overview_limit <- number(x$overview_limit,10,100,d$overview_limit)
   d$overview_scope <- enum(x$overview_scope,c("all","filtered"),d$overview_scope)
+  d$architecture_mode <- enum(x$architecture_mode,c("ribbons","dotplot"),d$architecture_mode)
+  d$architecture_color <- enum(x$architecture_color,c("identity","bitscore","hsp"),d$architecture_color)
   d$auto_select <- flag(x$auto_select,d$auto_select)
-  d$inspector <- enum(x$inspector,c("pairwise","overview"),d$inspector)
+  d$inspector <- enum(x$inspector,c("pairwise","overview","architecture"),d$inspector)
   d$split <- number(x$split,25,65,d$split)
   d
 }

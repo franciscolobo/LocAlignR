@@ -54,7 +54,12 @@ main_tabs <- function() {
                   tags$details(class="lar-settings", tags$summary("Display settings"),
                     selectInput("overview_sort", "Rank hits by", c("Best bit score"="bitscore", "Lowest E-value"="evalue", "Highest HSP identity"="identity", "Union query coverage"="coverage")),
                     sliderInput("overview_limit", "Maximum displayed hits", min=10, max=100, value=30, step=10))),
-                uiOutput("alignment_overview")))))
+                uiOutput("alignment_overview")),
+              tabPanel("Alignment architecture", value="architecture",
+                tags$div(class="lar-inspector-toolbar",
+                  selectInput("architecture_mode","View",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot")),
+                  selectInput("architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"))),
+                uiOutput("alignment_architecture")))))
       )
     ),
 

@@ -50,3 +50,7 @@
 .lar-preferences h4 { font-weight: 600; margin-top: 12px; }
 .lar-preferences .lar-actions { margin-top: 15px; }
 .lar-preferences #display_preferences_status { margin-top: 8px; color:#526174; }
+.lar-architecture-plot { overflow:auto; border:1px solid #e2e8f0; }
+.lar-architecture-hsp { cursor:pointer; }
+.lar-architecture-hsp:hover polygon, .lar-architecture-hsp:focus polygon, .lar-architecture-hsp.lar-hsp-selected polygon { stroke:#e38b20; stroke-width:2; }
+.lar-architecture-hsp:hover line:first-of-type, .lar-architecture-hsp:focus line:first-of-type, .lar-architecture-hsp.lar-hsp-selected line:first-of-type { stroke:#e38b20; stroke-width:5; }

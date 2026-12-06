@@ -25,11 +25,11 @@
     refreshTable();
   }
   document.addEventListener('click', function (e) {
-    var target = e.target.closest && e.target.closest('.lar-inspect-row,.lar-hsp-segment,#lar-focus-results,#lar-max-inspector');
+    var target = e.target.closest && e.target.closest('.lar-inspect-row,.lar-hsp-segment,.lar-architecture-hsp,#lar-focus-results,#lar-max-inspector');
     if (!target) return;
-    if (target.classList.contains('lar-inspect-row') || target.classList.contains('lar-hsp-segment')) {
+    if (target.classList.contains('lar-inspect-row') || target.classList.contains('lar-hsp-segment') || target.classList.contains('lar-architecture-hsp')) {
       e.preventDefault(); e.stopPropagation();
-      send(target.classList.contains('lar-inspect-row') ? 'workspace_inspect' : 'workspace_overview_hsp', target);
+      send(target.classList.contains('lar-inspect-row') ? 'workspace_inspect' : target.classList.contains('lar-architecture-hsp') ? 'workspace_architecture_hsp' : 'workspace_overview_hsp', target);
     } else if (target.id === 'lar-focus-results') {
       focusWorkspace(target.getAttribute('aria-pressed') !== 'true');
     } else {
@@ -83,8 +83,8 @@
   document.addEventListener('lostpointercapture', finish);
   document.addEventListener('keydown', function(e) {
     var el = e.target;
-    if (el.classList && el.classList.contains('lar-hsp-segment') && (e.key === 'Enter' || e.key === ' ')) {
-      e.preventDefault(); send('workspace_overview_hsp', el);
+    if (el.classList && (el.classList.contains('lar-hsp-segment') || el.classList.contains('lar-architecture-hsp')) && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault(); send(el.classList.contains('lar-architecture-hsp') ? 'workspace_architecture_hsp' : 'workspace_overview_hsp', el);
     } else if (el.id === 'lar-results-divider' && ['ArrowUp','ArrowDown','Home','End'].includes(e.key)) {
       e.preventDefault(); var pct = Number(el.getAttribute('aria-valuenow'));
       setSplit(e.key==='Home'?0:e.key==='End'?100:pct+(e.key==='ArrowUp'?-5:5)); refreshTable();

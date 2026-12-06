@@ -25,6 +25,7 @@ source("R/03_alignment_rendering.R")
 source("R/24_alignment_pairwise.R")
 source("R/25_alignment_overview.R")
 source("R/26_alignment_workspace.R")
+source("R/27_alignment_architecture.R")
 source("R/04_alignment_results.R")
 source("R/05_blast_run.R")
 source("R/06_diamond_run.R")
@@ -78,9 +79,12 @@ server <- function(input, output, session) {
                column(6,selectInput("pref_overview_sort","Rank hits by",c("Best bit score"="bitscore","Lowest E-value"="evalue","Highest HSP identity"="identity","Union query coverage"="coverage"),selected=p$overview_sort))),
       fluidRow(column(6,sliderInput("pref_overview_limit","Maximum displayed hits",10,100,p$overview_limit,step=10)),
                column(6,selectInput("pref_overview_scope","Display scope",c("All returned hits"="all","Follow results-table filters"="filtered"),selected=p$overview_scope))),
+      hr(), h4("Alignment architecture"),
+      fluidRow(column(6,selectInput("pref_architecture_mode","Default view",c("Connecting ribbons"="ribbons","HSP dot plot"="dotplot"),selected=p$architecture_mode)),
+               column(6,selectInput("pref_architecture_color","Color by",c("Identity"="identity","Bit score"="bitscore","HSP"="hsp"),selected=p$architecture_color))),
       hr(), h4("Workspace"),
       checkboxInput("pref_auto_select","Automatically select best-scoring alignment for new results",p$auto_select),
-      selectInput("pref_inspector","Default inspector tab",c("Pairwise alignment"="pairwise","HSP overview"="overview"),selected=p$inspector),
+      selectInput("pref_inspector","Default inspector tab",c("Pairwise alignment"="pairwise","HSP overview"="overview","Alignment architecture"="architecture"),selected=p$inspector),
       sliderInput("pref_split","Results table height (%)",25,65,p$split,step=5))
   })
   apply_display_preferences <- function(p) {
@@ -90,6 +94,8 @@ server <- function(input, output, session) {
     shiny::updateSelectInput(session,"overview_sort",selected=p$overview_sort)
     shiny::updateSelectInput(session,"overview_scope",selected=p$overview_scope)
     shiny::updateSliderInput(session,"overview_limit",value=p$overview_limit)
+    shiny::updateSelectInput(session,"architecture_mode",selected=p$architecture_mode)
+    shiny::updateSelectInput(session,"architecture_color",selected=p$architecture_color)
     shiny::updateTabsetPanel(session,"alignment_inspector",selected=p$inspector)
     session$sendCustomMessage("lar-display-split",p$split)
   }
@@ -116,7 +122,7 @@ server <- function(input, output, session) {
     persist_display(list(columns=as.character(unlist(lapply(1:4,function(i) input[[paste0("pref_columns_",i)]]))),
       page_size=as.integer(input$pref_page),bars=input$pref_bars,scheme=input$pref_scheme,width=input$pref_width,font=input$pref_font,
       overview_color=input$pref_overview_color,overview_sort=input$pref_overview_sort,overview_limit=input$pref_overview_limit,
-      overview_scope=input$pref_overview_scope,auto_select=input$pref_auto_select,inspector=input$pref_inspector,split=input$pref_split))
+      overview_scope=input$pref_overview_scope,architecture_mode=input$pref_architecture_mode,architecture_color=input$pref_architecture_color,auto_select=input$pref_auto_select,inspector=input$pref_inspector,split=input$pref_split))
   })
   observeEvent(input$display_reset, {
     persist_display(localignr_display_defaults())
@@ -911,8 +917,8 @@ server <- function(input, output, session) {
   taxonomy_summary_rows <- reactive({
     req(xml_current())
     rows <- localignr_taxonomy_summary_rows(parsedresults(), subject_meta(), xml_current())
-    validate(need("taxon_id" %in% names(rows), "No taxonomy annotations available for these results."))
-    validate(need(nrow(rows) > 0L, "No returned alignments."))
+    shiny::validate(shiny::need("taxon_id" %in% names(rows), "No taxonomy annotations available for these results."))
+    shiny::validate(shiny::need(nrow(rows) > 0L, "No returned alignments."))
     rows
   })
   output$taxonomy_summary_status <- renderUI({
@@ -940,12 +946,12 @@ server <- function(input, output, session) {
   })
   treemap_db_data <- reactive({
     row <- treemap_db_row()
-    validate(need(!is.null(row) && isTRUE(row$has_taxonomy), "Select a taxonomy-aware local database."))
+    shiny::validate(shiny::need(!is.null(row) && isTRUE(row$has_taxonomy), "Select a taxonomy-aware local database."))
     tryCatch({
       comp <- localignr_composition_connect(row$taxonomy_map_path, row$taxonomy_dir)
       on.exit(localignr_taxonomy_db_close(comp), add=TRUE)
       list(nodes=localignr_composition_get(comp), metadata=comp$metadata, name=row$name)
-    }, error=function(e) validate(need(FALSE, conditionMessage(e))))
+    }, error=function(e) shiny::validate(shiny::need(FALSE, conditionMessage(e))))
   })
   treemap_comparison_data <- reactive({
     d <- treemap_db_data()
@@ -964,7 +970,7 @@ server <- function(input, output, session) {
     rows <- localignr_taxonomy_units(taxonomy_scoped_rows(), "subjects")
     ids <- as.character(rows$taxon_id)
     ids <- ids[!is.na(ids) & nzchar(ids)]
-    validate(need(length(ids)>0L, "No taxonomically resolved alignment hits."))
+    shiny::validate(shiny::need(length(ids)>0L, "No taxonomically resolved alignment hits."))
     list(nodes=localignr_composition_counts(ids,taxonomy_index_for(result_db())),
       mapped=length(ids), unresolved=nrow(rows)-length(ids))
   })
@@ -1044,7 +1050,7 @@ server <- function(input, output, session) {
   })
   output$taxonomy_summary_plot <- renderPlot({
     out <- taxonomy_rank_summary()
-    validate(need(nrow(out) > 0L, "No countable taxa for this selection."))
+    shiny::validate(shiny::need(nrow(out) > 0L, "No countable taxa for this selection."))
     top <- input$taxonomy_summary_top %||% 15L
     req(is.finite(top))
     top <- max(1L, min(25L, as.integer(top)))
@@ -1078,7 +1084,7 @@ server <- function(input, output, session) {
   })
   output$taxonomy_tree_plot <- renderPlot({
     out <- taxonomy_tree_summary()
-    validate(need(nrow(out) > 0L, "No countable hits below this node."))
+    shiny::validate(shiny::need(nrow(out) > 0L, "No countable hits below this node."))
     index <- taxonomy_index_for(result_db())
     node <- input$taxonomy_tree_node %||% "1"
     parent <- localignr_taxonomy_get_nodes(node, index)$name
@@ -1188,6 +1194,25 @@ server <- function(input, output, session) {
       selected_row=workspace_anchor(), interactive=TRUE)
   })
 
+  # ---- Selected-hit architecture ----
+  architecture_data <- reactive({
+    req(xml_current())
+    row <- workspace_anchor()
+    req(localignr_workspace_valid_row(row,nrow(alignment_index()$keys)))
+    localignr_architecture_model(alignment_index(),row)
+  })
+  output$alignment_architecture <- renderUI({
+    if (is.null(xml_current()) || is.null(workspace_anchor()))
+      return(tags$p(class="lar-hint","Select a result to inspect its alignment architecture."))
+    localignr_architecture_view(architecture_data(),input$architecture_mode %||% "ribbons",
+      input$architecture_color %||% "identity")
+  })
+  observeEvent(input$workspace_architecture_hsp, {
+    req(xml_current(),workspace_anchor())
+    row <- input$workspace_architecture_hsp
+    if (isTRUE(row %in% architecture_data()$rows$xml_row)) workspace_choose(row,open=TRUE,sync=TRUE)
+  })
+
   # ---- Pairwise alignment viewer ----
   pairwise_anchor <- reactive({
     req(xml_current())
@@ -1265,10 +1290,10 @@ server <- function(input, output, session) {
     },
     content = function(file) {
       x <- isolate(xml_current())
-      validate(need(!is.null(x), "Load or run alignment first."))
+      shiny::validate(shiny::need(!is.null(x), "Load or run alignment first."))
 
       df <- isolate(parsedresults())
-      validate(need(nrow(df) > 0, "No results to export."))
+      shiny::validate(shiny::need(nrow(df) > 0, "No results to export."))
 
       shinybusy::show_modal_spinner(
         spin = "fading-circle",
@@ -1293,7 +1318,7 @@ server <- function(input, output, session) {
     },
     content = function(file) {
       doc <- isolate(xml_current())
-      validate(need(!is.null(doc), "No alignment XML available"))
+      shiny::validate(shiny::need(!is.null(doc), "No alignment XML available"))
       saveXML(doc, file = file)
     }
   )
@@ -1388,10 +1413,10 @@ server <- function(input, output, session) {
     },
     content = function(file) {
       x <- isolate(xml_current())
-      validate(need(!is.null(x), "Load or run alignment first."))
+      shiny::validate(shiny::need(!is.null(x), "Load or run alignment first."))
 
       df <- isolate(parsedresults())
-      validate(need(nrow(df) > 0, "No results to export."))
+      shiny::validate(shiny::need(nrow(df) > 0, "No results to export."))
 
       shinybusy::show_modal_spinner(
         spin = "fading-circle",
