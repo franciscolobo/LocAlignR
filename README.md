@@ -8,7 +8,7 @@ Local searches run on your computer, without sending query sequences to a remote
 
 LocAlignR was inspired by [Shiny_BLAST](https://github.com/ScientistJake/Shiny_BLAST).
 
-> **Development branch — upcoming 0.4.0.** The features below describe the development version. Published installers and the installation commands remain for stable 0.3.0 until the next release is published.
+> **Version 0.4.0.** This release introduces an integrated alignment exploration workspace, publication-quality graphical exports and configurable offline reports. See [release notes](NEWS.md) and [validation results](docs/scientific-validation.md).
 
 ## Features
 
@@ -25,18 +25,21 @@ LocAlignR was inspired by [Shiny_BLAST](https://github.com/ScientistJake/Shiny_B
 - Inspect colored pairwise alignments, query-centric HSP overviews, connecting ribbons and endpoint dot plots; highlight individual HSPs and inspect translated reading frames.
 - Load compatible concatenated BLAST XML documents and preserve separate query iterations.
 - Compare database and alignment-hit composition using interactive, nested taxonomic treemaps; explore rank summaries, lineage hierarchies and matching alignment subsets.
-- Export complete HSP tables (CSV, TSV, Excel), XML, scoped offline HTML reports, selected HSP text/FASTA, and standalone graphics (SVG; PDF/PNG with optional packages). Save JSON search strategies and YAML job summaries.
+- Export complete HSP tables (CSV, TSV, Excel), XML, scoped offline HTML reports, selected HSP text/FASTA, and standalone SVG, PDF and PNG graphics (conversion dependencies included in the official Conda distributions). Save JSON search strategies and YAML job summaries.
 - Inspect tool availability and runtime paths in the **Diagnostics** tab.
 
 ## Installation
 
-Download platform-specific installers from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). If a platform installer is not yet listed, it has not been published there.
+Download the version 0.4.0 installers from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). Verify the downloaded file against the SHA-256 checksum supplied with the release.
 
 | Platform | Recommended installation |
 | --- | --- |
-| Windows (x86-64; Windows 10 version 1809 or later / Windows 11) | Windows installer `.exe` |
-| macOS (Apple Silicon or Intel) | macOS installer `.zip` |
-| Linux | Conda |
+| Windows (x86-64; Windows 10 version 1809 or later / Windows 11) | `LocAlignR-0.4.0-Windows-x86_64-Setup.exe` |
+| macOS Apple Silicon | `LocAlignR-0.4.0-macOS-arm64.zip` |
+| macOS Intel | `LocAlignR-0.4.0-macOS-x86_64.zip` |
+| Linux | Conda (see below) |
+
+The Windows x86-64 and Apple Silicon installers were tested natively. Intel macOS and Linux native runtime testing has not been confirmed.
 
 Internet access is required for installation and reference database downloads. Allow sufficient disk space for the runtime and your sequence databases.
 
@@ -80,7 +83,7 @@ With Conda or Miniforge available, run:
 ```bash
 conda create -n localignr -y --override-channels --strict-channel-priority \
   -c conda-forge -c bioconda -c franciscolobo \
-  r-localignr=0.3.0
+  r-localignr=0.4.0
 conda activate localignr
 R -e 'LocAlignR::run_app()'
 ```
@@ -127,8 +130,8 @@ In the **Taxonomy** tab, compare the full database or the eligible mapped sequen
 | [Troubleshooting](docs/troubleshooting.md) | Installation, searches, XML, annotation and exports |
 | [Developer guide](docs/developer-guide.md) | Source layout, tests and release workflow |
 | [Scientific validation](docs/scientific-validation.md) | Test design, observed results and limitations |
-| [Installation](docs/installation.md) | Stable 0.3.0 installation and troubleshooting |
-| [Release notes](NEWS.md) | Upcoming changes and previous release notes |
+| [Installation](docs/installation.md) | Version 0.4.0 installation and troubleshooting |
+| [Release notes](NEWS.md) | Version 0.4.0 and previous release notes |
 
 ## Privacy and offline use
 
@@ -136,7 +139,7 @@ Local BLAST and DIAMOND searches can run offline after the required software and
 
 ## Citation, license and support
 
-Please cite LocAlignR using [CITATION.cff](CITATION.cff) or `citation("LocAlignR")` in R. The project is distributed under the [MIT License](LICENSE); external alignment engines and their dependencies retain their own licenses.
+Please cite LocAlignR using [CITATION.cff](CITATION.cff) or `citation("LocAlignR")` in R. The project is distributed under the [MIT License](LICENSE.md); external alignment engines and their dependencies retain their own licenses.
 
 Report problems or request features through [GitHub Issues](https://github.com/franciscolobo/LocAlignR/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 

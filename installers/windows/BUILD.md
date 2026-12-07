@@ -33,6 +33,6 @@ PACKAGE_PATH=$(conda-build recipe-windows --output --override-channels \
 ls -lh "$PACKAGE_PATH"
 ```
 
-The installer uses the installed package manifest and shared curated backend. Validate a clean Windows installation and an upgrade, including registry preservation and optional provisioning. DuckDB files should be generated locally rather than copied from a newer DuckDB release.
+The installer uses the installed package manifest and shared curated backend. Validate a clean Windows installation and an upgrade, including registry preservation and mandatory curated database provisioning. DuckDB files should be generated locally rather than copied from a newer DuckDB release.
 
 After successful local validation, authenticate on Anaconda.org and upload the exact newly built archive with `anaconda upload --user franciscolobo "$PACKAGE_PATH"`. Do not use the standard recipe build script for this variant.

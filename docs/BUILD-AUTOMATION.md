@@ -4,7 +4,7 @@ LocAlignR distributes two Conda packages containing the same R application: `r-l
 
 ## Standard package
 
-Use the validated local script `scripts/build-and-upload.sh` from the repository root. See its `--help` for supported arguments. For a same-version update, bump the build number and first build/test without uploading:
+For version 0.4.0 the standard package was built manually with `conda-build recipe --no-anaconda-upload --override-channels -c conda-forge -c bioconda -c franciscolobo`. The local script `scripts/build-and-upload.sh` is an alternative workflow; review its configuration before using it. See its `--help` for supported arguments. For a same-version update, bump the build number and first build/test without uploading:
 
 ```bash
 bash scripts/build-and-upload.sh --bump-build --skip-upload
@@ -20,7 +20,11 @@ See [Windows BUILD.md](../installers/windows/BUILD.md). The manual **Build Windo
 
 ## macOS installer
 
-On macOS, run `zsh installers/macos/build_installer.sh` from the repository root. It creates the script-based installer app and the two ZIP filenames in `installers/macos/dist/`. For 0.3.0, the current build script still names the generated archives 0.2.1; rename the final ZIPs to 0.3.0 after verifying the internal app version. Both ZIPs package the same script-based app; its bootstrap selects the target architecture at installation time. The current installer pins the standard Conda package version to 0.3.0, but does not pin its build number. The Windows installer likewise pins the Windows package version but not its build number. Verify the installed version during release testing.
+On macOS, run `zsh installers/macos/build_installer.sh` from the repository root. It creates the script-based installer app and the two ZIP filenames in `installers/macos/dist/`. Both ZIPs package the same script-based app; its bootstrap selects the target architecture at installation time. The installer pins the standard Conda package to the version in its payload; the builder checks that this matches DESCRIPTION. Archive names derive from DESCRIPTION. Verify the installed version during release testing.
+
+## Validate local packages before upload
+
+Use the indexed local build channel and install by package name and version in a fresh environment. Passing a local archive directly to `conda create` may bypass dependency resolution. Check that `Rscript` comes from the test environment, load LocAlignR and source `system.file("scripts/check_graphics_install.R", package="LocAlignR", mustWork=TRUE)` from R. Test the Windows package separately; its macOS smoke test does not establish native Windows compatibility. Upload only the validated artifacts, without overwriting existing builds.
 
 ## Release procedure
 

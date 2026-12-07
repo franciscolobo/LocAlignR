@@ -1,6 +1,6 @@
-# User guide — 0.4.0 development
+# User guide — 0.4.0
 
-[Documentation index](../README.md#documentation) · [Stable installation](installation.md)
+[Documentation index](../README.md#documentation) · [Installation](installation.md)
 
 ## Start a search
 

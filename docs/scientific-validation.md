@@ -1,4 +1,4 @@
-# Scientific validation — 0.4.0 development
+# Scientific validation — 0.4.0
 
 ## Reproduce the integration suite
 
@@ -32,6 +32,21 @@ No failed integration assertions were reported. The subsequent unit test run pas
 
 A separate developer-reported real-world analysis of a de novo transcriptome assembly (~40,000 sequences) completed as expected. No formal timing, peak memory or scalability limit is claimed. Detailed benchmarking and presentation of this case are deferred to manuscript preparation.
 
+## Distribution validation
+
+| Check | Observed result |
+| --- | --- |
+| Standard and Windows Conda builds | Passed |
+| Dependency-resolved installation of both variants on macOS | Passed |
+| Apple Silicon macOS installer | Successful installation reported |
+| Windows x86-64 installer | Successful installation reported after correcting the curated database provisioning script |
+| Windows installed SVG, PDF and PNG smoke test | Passed (installer log, December 6, 2026) |
+| Windows BLAST+ 2.17.0 and DIAMOND 2.2.8 executable checks | Passed |
+| Windows DuckDB 2.0.1 and taxonomy backend checks | Passed |
+| Native Intel macOS and Linux | Not confirmed |
+
+The Windows upgrade from 0.3.0 resolved and installed the new dependencies successfully. A provisioning argument mismatch was corrected and the installer was recompiled; successful installation was reported on December 7, 2026. A separate clean Windows installation and comprehensive upgrade registry-preservation checks have not been explicitly documented. Full remote cross-platform dependency dry-run results have not been supplied. These are validation boundaries, not known compatibility failures.
+
 ## Limits
 
-Assertion counts are not independent statistical observations. The suite does not recompute aligner scores, independently retranslate original nucleotide sequences, prove accuracy of taxonomy assignments, test every possible input, or establish browser pixel-perfect rendering. Excel checks representative endpoints and row counts, not every cell. GUI interactions and platform-specific installation still need final release checks. The results summarized here are reported local runs; raw validation logs are not bundled with this documentation update.
+Assertion counts are not independent statistical observations. The suite does not recompute aligner scores, independently retranslate original nucleotide sequences, prove accuracy of taxonomy assignments, test every possible input, or establish browser pixel-perfect rendering. Excel checks representative endpoints and row counts, not every cell. GUI interactions were manually checked; native Intel macOS and Linux runtime tests remain unconfirmed. The results summarized here are reported local runs; raw validation logs are not bundled with this documentation update.

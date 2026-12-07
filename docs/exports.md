@@ -14,7 +14,7 @@ In Pairwise alignment > Export, choose HTML, Plain text, Aligned FASTA or Ungapp
 
 ## Graphics
 
-In HSP overview or Alignment architecture, choose Export. SVG is the vector format and requires no optional conversion packages. PDF requires `rsvg`; PNG requires `rsvg` and `png`. Availability depends on the installed environment. PNG width can be 1–20 inches with 150, 300 or 600 DPI; height follows the graphic aspect ratio. Conversion rejects outputs above 40 million pixels or 30,000 pixels on either side. Reduce width or DPI, or use SVG. Graphics include the full rendered figure, a white background and legends. Hover-only tooltips are not printed in PDF or PNG. Exports reflect current query, ranking, scope and HSP display mode.
+In HSP overview or Alignment architecture, choose Export. SVG is the vector format and requires no optional conversion packages. PDF requires `rsvg`; PNG requires `rsvg` and `png`. Both conversion packages are included in the official 0.4.0 Conda distributions; source-only installations may need to install them separately. PNG width can be 1–20 inches with 150, 300 or 600 DPI; height follows the graphic aspect ratio. Conversion rejects outputs above 40 million pixels or 30,000 pixels on either side. Reduce width or DPI, or use SVG. Graphics include the full rendered figure, a white background and legends. Hover-only tooltips are not printed in PDF or PNG. Exports reflect current query, ranking, scope and HSP display mode.
 
 ## Configurable offline HTML report
 

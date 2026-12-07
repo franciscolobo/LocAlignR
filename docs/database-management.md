@@ -1,6 +1,6 @@
 # Database management
 
-[User guide](user-guide.md) · [Stable installation and provisioning](installation.md)
+[User guide](user-guide.md) · [Installation and provisioning](installation.md)
 
 ## Build a local database
 
