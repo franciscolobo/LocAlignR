@@ -28,6 +28,39 @@ LocAlignR was inspired by [Shiny_BLAST](https://github.com/ScientistJake/Shiny_B
 - Export complete HSP tables (CSV, TSV, Excel), XML, scoped offline HTML reports, selected HSP text/FASTA, and standalone SVG, PDF and PNG graphics (conversion dependencies included in the official Conda distributions). Save JSON search strategies and YAML job summaries.
 - Inspect tool availability and runtime paths in the **Diagnostics** tab.
 
+
+## Screenshots
+
+### Integrated alignment workspace
+
+Explore search results and inspect individual HSPs using interactive, colored pairwise alignments.
+
+![Integrated alignment workspace](docs/screenshots/alignment-workspace.png)
+
+### HSP overview
+
+Visualize the distribution, coverage and orientation of local alignments across a query sequence.
+
+![HSP overview](docs/screenshots/hsp-overview.png)
+
+### Alignment architecture
+
+Explore the correspondence between aligned regions of query and subject sequences using connecting ribbons.
+
+![Alignment architecture](docs/screenshots/alignment-architecture.png)
+
+### HSP dot plot
+
+Examine the relative positions and orientations of local alignments.
+
+![HSP dot plot](docs/screenshots/hsp-dotplot.png)
+
+### Taxonomic composition
+
+Explore and compare the taxonomic composition of reference databases and alignment results using interactive treemaps.
+
+![Taxonomic composition](docs/screenshots/taxonomy-composition.png)
+
 ## Installation
 
 Download the version 0.4.0 installers from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). Verify the downloaded file against the SHA-256 checksum supplied with the release.
