@@ -39,7 +39,7 @@ MINIFORGE_SHA256_ARM64="d9eabd1868030589a1d74017b8723b01cf81b5fec1b9da8021b6fa44
 MINIFORGE_SHA256_X86_64="6c09a3550bb65bdb6d3db6f6c2b890b987b57189f3b71c67a5af49943d2522e8"
 
 # Version
-APP_VERSION="0.3.0"
+APP_VERSION="0.4.0"
 
 # Helpers
 say() { print -r -- "$@"; }
@@ -432,7 +432,8 @@ fi
   stopifnot(as.character(packageVersion("LocAlignR")) == commandArgs(TRUE)[1])
   p <- system.file("scripts/check_taxonomy_install.R", package="LocAlignR", mustWork=TRUE)
   source(p)
-' "$APP_VERSION" || die "Installed taxonomy runtime check failed."
+  source(system.file("scripts/check_graphics_install.R", package="LocAlignR", mustWork=TRUE))
+' "$APP_VERSION" || die "Installed taxonomy or graphics runtime check failed."
 
 initialize_user_config_paths
 

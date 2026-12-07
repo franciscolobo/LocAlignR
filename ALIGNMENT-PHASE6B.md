@@ -1,0 +1,3 @@
+# Phase 6B — Scientific validation
+
+Add opt-in, real-aligner integration validation under `scripts/validation/` and deterministic manual-test FASTA files under `test_data/scientific_validation/`. The suite is intentionally separate from package-level tests and does not modify application code. See `scripts/validation/README.md` for invocation, expected cases, and coverage limits. All seven search combinations must be exercised, discrepancies investigated, and GUI behavior manually checked before accepting Phase 6B. Keep generated validation outputs outside the package and repository. Runtime verification is pending on a system with R, BLAST and DIAMOND.

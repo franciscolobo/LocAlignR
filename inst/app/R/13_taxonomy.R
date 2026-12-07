@@ -63,7 +63,9 @@ localignr_download_https <- function(url, dest, timeout = 1200, quiet = FALSE) {
 # A snapshot is valid only if every expected resource matches its recorded hash.
 localignr_taxonomy_validate <- function(directory) {
   tryCatch({
-    m <- jsonlite::read_json(file.path(directory, 'manifest.json'))
+    manifest <- file.path(directory, 'manifest.json')
+    if (!file.exists(manifest) || dir.exists(manifest)) return(FALSE)
+    m <- jsonlite::read_json(manifest)
     expected <- unlist(lapply(localignr_taxonomy_specs(), `[[`, 'files'), use.names = FALSE)
     hashes <- unlist(m$files, use.names = TRUE)
     if (!identical(sort(names(hashes)), sort(expected))) return(FALSE)
@@ -75,13 +77,15 @@ localignr_taxonomy_validate <- function(directory) {
 
 # Downloads are staged under the same filesystem and never replace a valid snapshot.
 # A refresh creates a new snapshot; existing databases can retain their original one.
-localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh = FALSE) {
+localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh = FALSE, progress=NULL) {
   dir.create(root, recursive = TRUE, showWarnings = FALSE)
   root <- normalizePath(root, winslash = '/', mustWork = TRUE)
   candidates <- list.dirs(root, recursive = FALSE, full.names = TRUE)
   candidates <- sort(candidates[grepl('^ncbi-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{16}$', basename(candidates))], decreasing = TRUE)
+  if (is.function(progress)) progress("Checking local taxonomy resources")
   if (!refresh) for (p in candidates) {
     if (localignr_taxonomy_validate(p)) {
+      if (is.function(progress)) progress("Checking taxonomy database index")
       localignr_taxonomy_db_build(p)
       return(p)
     }
@@ -94,6 +98,7 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
   specs <- localignr_taxonomy_specs()
   archives <- list()
   for (s in specs) {
+    if (is.function(progress)) progress("Downloading taxonomy resource",detail=basename(s$url))
     archive <- file.path(stage, basename(s$url))
     localignr_download_https(s$url, archive, timeout = 1200)
     checksum_path <- paste0(archive, '.md5')
@@ -103,6 +108,7 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
     if (!grepl('^[a-fA-F0-9]{32}$', expected_md5) || !identical(tolower(expected_md5), unname(tools::md5sum(archive)))) {
       stop('Taxonomy archive checksum mismatch: ', s$url)
     }
+    if (is.function(progress)) progress("Verifying and extracting taxonomy resource",detail=basename(s$url))
     members <- utils::untar(archive, list = TRUE, tar = 'internal')
     selected <- vapply(s$files, function(f) {
       matches <- members[members %in% c(f, paste0('./', f))]
@@ -117,6 +123,7 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
     unlink(c(archive, checksum_path))
   }
   files <- unlist(lapply(specs, `[[`, 'files'), use.names = FALSE)
+  if (is.function(progress)) progress("Validating taxonomy snapshot")
   hashes <- setNames(vapply(file.path(stage, files), localignr_taxonomy_sha256, '', USE.NAMES = FALSE), files)
   timestamp <- format(Sys.time(), '%Y%m%dT%H%M%SZ', tz = 'UTC')
   fingerprint <- digest::digest(hashes, algo = 'sha256')
@@ -128,6 +135,7 @@ localignr_taxonomy_ensure <- function(root = localignr_taxonomy_root(), refresh 
     localignr_taxonomy_db_build(destination)
     return(destination)
   }
+  if (is.function(progress)) progress("Building shared taxonomy database")
   localignr_taxonomy_db_build(stage)
   if (!file.rename(stage, destination)) stop('Could not publish taxonomy snapshot')
   destination

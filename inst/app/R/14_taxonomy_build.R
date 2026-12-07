@@ -86,7 +86,7 @@ localignr_taxonomy_resolve_ids <- function(taxids, taxonomy_dir, strict = TRUE) 
 localignr_taxonomy_prepare_build <- function(fasta, backend, directory,
                                             method = c("uniprot", "single", "mapping"),
                                             taxid = NULL, mapping_path = NULL,
-                                            taxonomy_dir = NULL) {
+                                            taxonomy_dir = NULL, progress=NULL) {
   method <- match.arg(method)
   backend <- match.arg(backend, c("blast", "diamond"))
   h <- localignr_taxonomy_fasta_headers(fasta)
@@ -105,9 +105,10 @@ localignr_taxonomy_prepare_build <- function(fasta, backend, directory,
     taxids <- m$taxid[match(h$id, m$id)]
   }
   taxids <- localignr_taxonomy_check_ids(taxids)
-  if (is.null(taxonomy_dir)) taxonomy_dir <- localignr_taxonomy_ensure()
+  if (is.null(taxonomy_dir)) taxonomy_dir <- localignr_taxonomy_ensure(progress=progress)
   else if (!localignr_taxonomy_validate(taxonomy_dir)) stop("Invalid taxonomy snapshot.")
   taxonomy_dir <- normalizePath(taxonomy_dir, winslash = "/", mustWork = TRUE)
+  if (is.function(progress)) progress("Resolving sequence TaxIDs")
   taxids <- localignr_taxonomy_resolve_ids(taxids, taxonomy_dir)
   mapping <- data.frame(id = h$id, taxid = taxids, stringsAsFactors = FALSE)
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)

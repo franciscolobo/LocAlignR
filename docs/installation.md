@@ -1,10 +1,12 @@
 # Installation and troubleshooting
 
+> These instructions describe LocAlignR 0.4.0. Native installer validation was completed on Apple Silicon macOS and Windows x86-64; native Intel macOS and Linux runtime testing remains unconfirmed.
+
 ## Windows
 
 Use the Windows x86-64 installer from [GitHub Releases](https://github.com/franciscolobo/LocAlignR/releases). Windows 10 version 1809 or later and Windows 11 are the intended targets. Internet access and sufficient local disk space are required. The installer runs without elevation, subject to local IT policy.
 
-The installer creates `%LOCALAPPDATA%\LocAlignR\envs\localignr`, reuses Conda when available or installs private Miniforge under the application directory, installs `r-localignr-windows=0.3.0`, and provisions official BLAST+ 2.17.0 and DIAMOND 2.2.8 directly from upstream. The installer uses R 4.5 and installs checksum-pinned CRAN DuckDB 2.0.1 separately from Conda. Taxonomy-aware Swiss-Prot provisioning is mandatory: choose a database parent outside the application directory (default `%LOCALAPPDATA%\LocAlignR-databases`). The installer verifies the curated archive checksum, prepares NCBI taxonomy mappings, builds and validates both indexes, and registers them. Existing custom databases are preserved; a repeat installation can create a new database destination. Close LocAlignR before installation or upgrade.
+The installer creates `%LOCALAPPDATA%\LocAlignR\envs\localignr`, reuses Conda when available or installs private Miniforge under the application directory, installs `r-localignr-windows=0.4.0`, and provisions official BLAST+ 2.17.0 and DIAMOND 2.2.8 directly from upstream. The installer uses R 4.5, includes rsvg and png for graphical exports, and installs checksum-pinned CRAN DuckDB 2.0.1 separately from Conda. Taxonomy-aware Swiss-Prot provisioning is mandatory: choose a database parent outside the application directory (default `%LOCALAPPDATA%\LocAlignR-databases`). The installer verifies the curated archive checksum, prepares NCBI taxonomy mappings, builds and validates both indexes, and registers them. Existing custom databases are preserved; a repeat installation can create a new database destination. Close LocAlignR before installation or upgrade.
 
 ### Verify and launch
 
@@ -13,7 +15,7 @@ Open LocAlignR using its Start menu entry or optional desktop shortcut. The Diag
 To verify the downloaded installer checksum in PowerShell, from the extracted download directory:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -Path .\LocAlignR-0.3.0-Windows-x86_64-Setup.exe
+Get-FileHash -Algorithm SHA256 -Path .\LocAlignR-0.4.0-Windows-x86_64-Setup.exe
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -21,7 +23,7 @@ Compare the hashes for the same filename. A checksum does not substitute for a t
 
 ### Installation troubleshooting
 
-If installation fails, keep the complete Setup log and identify the failing stage before retrying. Release 0.3.0 sets a process-local initial BLAST LMDB mapping of 512 MiB for curated indexing, then restores the prior environment value. No manual environment configuration is normally required. Do not disable endpoint security or delete existing databases. Older dedicated runtimes containing Conda-managed BLAST or DuckDB may be rejected by the installer; preserve the registry and databases and consult the installation log before replacing a runtime.
+If installation fails, keep the complete Setup log and identify the failing stage before retrying. The Windows installer sets a process-local initial BLAST LMDB mapping of 512 MiB for curated indexing, then restores the prior environment value. No manual environment configuration is normally required. Do not disable endpoint security or delete existing databases. Older dedicated runtimes containing Conda-managed BLAST or DuckDB may be rejected by the installer; preserve the registry and databases and consult the installation log before replacing a runtime.
 
 ### Uninstall
 
@@ -29,9 +31,9 @@ Close LocAlignR, then select LocAlignR in Windows Settings > Apps > Installed ap
 
 ## macOS
 
-Use the macOS installer archive from GitHub Releases. Extract it and open **LocAlignR Installer.app**; follow the Terminal prompts. The same script-based installer supports Apple Silicon and Intel and selects the appropriate Miniforge bootstrap when needed. It installs a named `localignr` Conda environment and can create a launcher in `~/Applications/LocAlignR.app`. Existing Conda is reused when detected. No administrator privileges are normally needed for user-local installation.
+Use the macOS installer archive from GitHub Releases: `LocAlignR-0.4.0-macOS-arm64.zip` for Apple Silicon or `LocAlignR-0.4.0-macOS-x86_64.zip` for Intel. Extract it and open **LocAlignR Installer.app**; follow the Terminal prompts. The same script-based installer supports Apple Silicon and Intel and selects the appropriate Miniforge bootstrap when needed. It installs a named `localignr` Conda environment and can create a launcher in `~/Applications/LocAlignR.app`. Existing Conda is reused when detected. No administrator privileges are normally needed for user-local installation.
 
-If a managed computer blocks the app, consult IT. For runtime errors, inspect the Terminal output and, if a launcher was created, `~/Library/Logs/LocAlignR/launcher.log`.
+Verify the archive using `shasum -a 256 <archive-filename>` (replace the placeholder with the downloaded filename) and compare with the release checksum. The installer is not Developer ID signed or notarized; see the [README security instructions](../README.md#macos-security-warning). If a managed computer blocks the app, consult IT. For runtime errors, inspect the Terminal output and, if a launcher was created, `~/Library/Logs/LocAlignR/launcher.log`.
 
 To uninstall a dedicated macOS runtime, close LocAlignR and confirm the environment is not shared, then run `conda env remove -n localignr`. Remove the LocAlignR launcher from `~/Applications` if desired. Preserve any databases, configuration and Conda installations you still need.
 
@@ -42,7 +44,7 @@ Install [Miniforge](https://github.com/conda-forge/miniforge) if Conda is not av
 ```bash
 conda create -n localignr -y --override-channels --strict-channel-priority \
   -c conda-forge -c bioconda -c franciscolobo \
-  r-localignr=0.3.0
+  r-localignr=0.4.0
 conda activate localignr
 blastp -version
 makeblastdb -version
@@ -50,7 +52,7 @@ diamond version
 R -e 'LocAlignR::run_app()'
 ```
 
-The package installs R, required R packages and alignment engines. The 0.3.0 package includes DBI and DuckDB for taxonomy support. Do not install the two LocAlignR Conda variants in the same environment.
+The package installs R, required R packages and alignment engines. The 0.4.0 package includes DBI and DuckDB for taxonomy support and rsvg and png for graphical exports. Do not install the two LocAlignR Conda variants in the same environment.
 
 ### Optional taxonomy-aware Swiss-Prot (macOS/Linux)
 
@@ -74,7 +76,7 @@ Rscript --vanilla "$(Rscript --vanilla -e 'cat(system.file("scripts/prepare_taxo
 Rscript --vanilla "$(Rscript --vanilla -e 'cat(system.file("scripts/prepare_taxonomy_composition.R", package="LocAlignR", mustWork=TRUE))')" "$REGISTRY"
 ```
 
-Only run these migration commands if there are existing valid taxonomy snapshots and registered taxonomy-aware databases. They are not needed after fresh provisioning. Existing Conda environments may be upgraded using `conda install -n localignr --override-channels --strict-channel-priority -c conda-forge -c bioconda -c franciscolobo r-localignr=0.3.0` after closing the application. Back up the registry first.
+Only run these migration commands if there are existing valid taxonomy snapshots and registered taxonomy-aware databases. They are not needed after fresh provisioning. Existing Conda environments may be upgraded using `conda install -n localignr --override-channels --strict-channel-priority -c conda-forge -c bioconda -c franciscolobo r-localignr=0.4.0` after closing the application. Back up the registry first.
 
 ## Tool discovery and configuration
 

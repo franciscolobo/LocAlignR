@@ -86,7 +86,7 @@ build_blast_args <- function(prog, query, db, eval, remote, params = list(), out
   args
 }
 
-run_blast_as_xml <- function(prog, query, db, eval, remote, params = list()) {
+run_blast_as_xml <- function(prog, query, db, eval, remote, params = list(), progress = NULL) {
   timeout <- as.integer(params$timeout_sec %||% 1800L)
 
   out_xml <- tempfile(pattern = "blast_", fileext = ".xml")
@@ -123,6 +123,7 @@ run_blast_as_xml <- function(prog, query, db, eval, remote, params = list()) {
     command       = prog_path,
     args          = args,
     timeout_sec   = timeout,
+    progress      = progress,
     progress_text = sprintf("Running %s...", prog),
     env = if (is.null(params$taxonomy_filter)) NULL else localignr_taxonomy_blast_env(params$taxonomy_filter)
   )
@@ -154,5 +155,8 @@ run_blast_as_xml <- function(prog, query, db, eval, remote, params = list()) {
     )
   )
 
-  XML::xmlParse(out_xml, useInternalNodes = TRUE)
+  doc <- localignr_read_alignment_xml(out_xml, progress=progress)
+  # Keep failed output for diagnostics, but release successfully parsed files.
+  unlink(out_xml)
+  doc
 }

@@ -78,59 +78,30 @@ parse_blast_xml_to_df <- function(xml_doc) {
     XML::xmlValue(x[[1]])
   }
 
-  iterations <- XML::getNodeSet(xml_doc, "//Iteration")
-  if (!length(iterations)) return(empty_df())
-
-  rows <- list()
-
-  for (iter_node in iterations) {
-    query_ID     <- get_text1(iter_node, "Iteration_query-def")
-    query_length <- suppressWarnings(as.numeric(get_text1(iter_node, "Iteration_query-len")))
-
-    hit_nodes <- XML::getNodeSet(iter_node, "Iteration_hits//Hit")
-    if (!length(hit_nodes)) next  # no hits for this query
-
-    for (hit_node in hit_nodes) {
-      hit_ID <- get_text1(hit_node, "Hit_id")
-
-      hsp_nodes <- XML::getNodeSet(hit_node, ".//Hsp")
-      if (!length(hsp_nodes)) next  # malformed hit with no HSPs; skip rather than fabricate a row
-
-      for (hsp_node in hsp_nodes) {
-        bitscore_raw <- get_text1(hsp_node, "Hsp_bit-score")
-        eval_raw     <- get_text1(hsp_node, "Hsp_evalue")
-        q_begin_raw  <- get_text1(hsp_node, "Hsp_query-from")
-        q_end_raw    <- get_text1(hsp_node, "Hsp_query-to")
-        h_begin_raw  <- get_text1(hsp_node, "Hsp_hit-from")
-        h_end_raw    <- get_text1(hsp_node, "Hsp_hit-to")
-
-        eval_num <- suppressWarnings(as.numeric(eval_raw))
-        eval_num <- signif(eval_num, digits = 3)
-
-        hit_length_num <- suppressWarnings(as.numeric(q_end_raw) - as.numeric(q_begin_raw) + 1)
-
-        qfrac <- if (is.finite(hit_length_num / query_length)) {
-          round(hit_length_num / query_length, 2)
-        } else {
-          NA_real_
-        }
-
-        rows[[length(rows) + 1]] <- data.frame(
-          query_ID       = as.character(query_ID),
-          hit_ID         = as.character(hit_ID),
-          hsp_q_begin    = as.character(q_begin_raw),
-          hsp_q_end      = as.character(q_end_raw),
-          hsp_h_begin    = as.character(h_begin_raw),
-          hsp_h_end      = as.character(h_end_raw),
-          hit_length     = as.character(hit_length_num),
-          query_fraction = as.character(qfrac),
-          bitscore       = as.character(bitscore_raw),
-          eval           = as.character(eval_num),
-          stringsAsFactors = FALSE
-        )
-      }
-    }
-  }
+  index <- localignr_alignment_index(xml_doc)
+  if (!length(index$nodes)) return(empty_df())
+  rows <- lapply(seq_along(index$nodes), function(i) {
+    hsp_node <- index$nodes[[i]]
+    query_ID <- get_text1(index$query[[i]], "Iteration_query-def")
+    hit_ID <- get_text1(index$hit[[i]], "Hit_id")
+    query_length <- suppressWarnings(as.numeric(get_text1(index$query[[i]], "Iteration_query-len")))
+    bitscore_raw <- get_text1(hsp_node, "Hsp_bit-score")
+    eval_raw <- get_text1(hsp_node, "Hsp_evalue")
+    q_begin_raw <- get_text1(hsp_node, "Hsp_query-from")
+    q_end_raw <- get_text1(hsp_node, "Hsp_query-to")
+    h_begin_raw <- get_text1(hsp_node, "Hsp_hit-from")
+    h_end_raw <- get_text1(hsp_node, "Hsp_hit-to")
+    eval_num <- signif(suppressWarnings(as.numeric(eval_raw)), digits = 3)
+    # Preserve the legacy hit_length definition: inclusive query span in
+    # native query units, not the number of alignment columns.
+    hit_length_num <- suppressWarnings(abs(as.numeric(q_end_raw) - as.numeric(q_begin_raw)) + 1)
+    qfrac <- if (is.finite(hit_length_num / query_length)) round(hit_length_num / query_length, 2) else NA_real_
+    data.frame(query_ID = query_ID, hit_ID = hit_ID,
+               hsp_q_begin = q_begin_raw, hsp_q_end = q_end_raw,
+               hsp_h_begin = h_begin_raw, hsp_h_end = h_end_raw,
+               hit_length = as.character(hit_length_num), query_fraction = as.character(qfrac),
+               bitscore = bitscore_raw, eval = as.character(eval_num), stringsAsFactors = FALSE)
+  })
 
   if (!length(rows)) return(empty_df())
 
@@ -149,7 +120,7 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   )
 }
 
-.render_blast_results_dt_impl <- function(df, subject_meta, taxonomy_columns = character()) {
+.render_blast_results_dt_impl <- function(df, subject_meta, taxonomy_columns = character(), workspace = NULL) {
   merged <- localignr_join_subject_meta(df, subject_meta)
 
   right_cols <- setdiff(names(merged), names(df))
@@ -200,9 +171,26 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
     eval        = "e-value"
   )
 
+  if (!is.null(workspace)) taxonomy_columns <- grep("^taxon_", names(merged), value=TRUE)
   taxonomy_columns <- intersect(taxonomy_columns, grep("^taxon_", names(merged), value = TRUE))
   for (nm in taxonomy_columns) display[[nm]] <- merged[[nm]]
   cols <- c(cols, stats::setNames(sub("^taxon_", "Taxon ", taxonomy_columns), taxonomy_columns))
+  if (!is.null(workspace)) {
+    cols["hit_length"] <- "Query span (native units)"
+    if ("taxon_name" %in% names(cols)) cols["taxon_name"] <- "Scientific name"
+    display$inspect <- sprintf('<button type="button" class="btn btn-default btn-xs lar-inspect-row" data-xml-row="%d" aria-label="View HSP %d">View</button>', seq_len(nrow(display)), seq_len(nrow(display)))
+    display$identity <- workspace$identity
+    display$pct_cov <- workspace$span
+    display$query_no <- workspace$query_no
+    description <- workspace$description
+    show_desc <- !is.na(description) & nzchar(description) & description != df$hit_ID
+    show_desc[is.na(show_desc)] <- FALSE
+    display$hit_ID[show_desc] <- paste0(display$hit_ID[show_desc],
+      '<span class="lar-hit-description" title="',
+      htmltools::htmlEscape(description[show_desc], attribute=TRUE), '">',
+      htmltools::htmlEscape(description[show_desc]), '</span>')
+    cols <- c(inspect="Inspect", query_no="Query", hit_ID="Hit ID", identity="Identity (%)", pct_cov="Query span (%)", bitscore="Bit Score", eval="e-value", cols[!names(cols) %in% c("hit_ID","pct_cov","bitscore","eval")])
+  }
   display <- display[names(cols)]
 
   # e-value is a raw double, so browsers display its full imprecise binary
@@ -213,36 +201,47 @@ parse_alignment_xml_to_df <- function(xml_doc, aligner = "BLAST") {
   # JS renderer to *display* it via toExponential(2) -- e.g. "3.70e-158".
   eval_col_index <- which(names(cols) == "eval")
 
-  DT::datatable(
+  defs <- list(list(targets=eval_col_index, render=DT::JS(
+    "function(data, type, row) {",
+    "  if (type !== 'display' || data === null) return data;",
+    "  return Number(data).toExponential(2);", "}")))
+  opts <- list(pageLength=10, searchHighlight=TRUE, columnDefs=defs,
+    drawCallback=DT::JS("$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});"))
+  if (!is.null(workspace)) {
+    prefs <- localignr_normalize_display(workspace$preferences)
+    hidden <- which(!names(cols) %in% c("inspect", prefs$columns))
+    opts$columnDefs <- c(defs, list(list(targets=c(0L,hidden), visible=FALSE),
+      list(targets=c(0L,which(names(cols)=="inspect")), orderable=FALSE, searchable=FALSE)))
+    percent_bar <- DT::JS("function(data,type){",
+      "if(type !== 'display' || data === null || data === '') return data;",
+      "var n=Number(data); if(!Number.isFinite(n)) return '';",
+      "return '<span class=\"lar-pct\" style=\"--lar-pct:'+Math.max(0,Math.min(100,n))+'%\">'+n.toFixed(1)+'%</span>';", "}")
+    if (prefs$bars) opts$columnDefs <- c(opts$columnDefs,list(list(targets=which(names(cols) %in% c("identity","pct_cov")),render=percent_bar)))
+    opts$order <- list(list(which(names(cols)=="bitscore"), "desc"), list(eval_col_index,"asc"))
+    opts$scrollX <- TRUE
+    opts$dom <- "Blfrtip"
+    opts$buttons <- list(list(extend="colvis",text="Columns", columns=which(!names(cols) %in% c("inspect","hit_ID"))))
+    opts$drawCallback <- DT::JS("function() {",
+      "$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});",
+      "if(window.Shiny) Shiny.setInputValue('alignmentResults_page_size',this.api().page.len());", "}")
+    opts$pageLength <- prefs$page_size
+    opts$lengthMenu <- c(5L,10L,25L,50L,100L)
+  }
+  widget <- DT::datatable(
     display,
+    rownames = TRUE,
     colnames = unname(cols),
-    escape = setdiff(c(" ", unname(cols)), "Hit ID"),    
-    selection = "single",
+    escape = setdiff(c(" ", unname(cols)), c("Hit ID", "Inspect")),
+    selection = if (is.null(workspace)) "single" else list(mode="single", selected=workspace$selected),
     filter = "top",
-    options = list(
-      pageLength = 10,
-      searchHighlight = TRUE,
-      columnDefs = list(
-        list(
-          targets = eval_col_index,
-          render = DT::JS(
-            "function(data, type, row) {",
-            "  if (type !== 'display' || data === null) return data;",
-            "  return Number(data).toExponential(2);",
-            "}"
-          )
-        )
-      ),
-      drawCallback = DT::JS(
-        "$('body').tooltip({selector:'[data-toggle=\"tooltip\"]', container:'body', html:true});"
-      )
-    )
-  ) |>
-    DT::formatRound("pct_cov", digits = 2)
+    extensions = if (is.null(workspace)) character() else "Buttons",
+    options = opts
+  )
+  if (is.null(workspace)) DT::formatRound(widget, "pct_cov", digits = 2) else widget
 }
 
-render_alignment_results_dt <- function(df, subject_meta, taxonomy_columns = character()) {
-  .render_blast_results_dt_impl(df = df, subject_meta = subject_meta, taxonomy_columns = taxonomy_columns)
+render_alignment_results_dt <- function(df, subject_meta, taxonomy_columns = character(), workspace = NULL) {
+  .render_blast_results_dt_impl(df = df, subject_meta = subject_meta, taxonomy_columns = taxonomy_columns, workspace = workspace)
 }
 
 render_blast_results_dt <- function(df, subject_meta) {
@@ -287,60 +286,29 @@ render_clicked_summary_table <- function(row, subject_meta) {
   )
 }
 
-render_alignment_for_row <- function(xml_doc, row_index, width = 40) {
-  hsps <- XML::getNodeSet(xml_doc, "//Hsp")
-
-  shiny::validate(
-    shiny::need(length(hsps) >= row_index, "Selected alignment was not found in the XML.")
-  )
-
-  hsp <- hsps[[row_index]]
-
-  get_text <- function(node, tag) {
-    x <- XML::getNodeSet(node, tag)
-    if (!length(x)) return("")
-    as.character(XML::xmlValue(x[[1]]))
-  }
-
-  get_int <- function(node, tag) {
-    suppressWarnings(as.integer(get_text(node, tag)))
-  }
-
-  qseq_local <- get_text(hsp, "Hsp_qseq")
-  mid_local  <- get_text(hsp, "Hsp_midline")
-  hseq_local <- get_text(hsp, "Hsp_hseq")
-
-  q_from_local <- get_int(hsp, "Hsp_query-from")
-  q_to_local   <- get_int(hsp, "Hsp_query-to")
-  h_from_local <- get_int(hsp, "Hsp_hit-from")
-  h_to_local   <- get_int(hsp, "Hsp_hit-to")
-
-  wrap_alignment_with_coords(
-    qseq   = qseq_local,
-    mid    = mid_local,
-    hseq   = hseq_local,
-    q_from = q_from_local,
-    q_to   = q_to_local,
-    h_from = h_from_local,
-    h_to   = h_to_local,
-    width  = width
-  )
+render_alignment_for_row <- function(xml_doc, row_index, width = 40, index = NULL) {
+  if (is.null(index)) index <- localignr_alignment_index(xml_doc)
+  shiny::validate(shiny::need(length(row_index) == 1L && is.finite(row_index) &&
+                               row_index == floor(row_index) && row_index >= 1L &&
+                               row_index <= length(index$nodes),
+                             "Selected alignment was not found in the XML."))
+  hsp <- localignr_alignment_hsp(index, row_index)
+  wrap_alignment_with_coords(hsp$qseq, hsp$mid, hsp$hseq,
+                             hsp$q_from, hsp$q_to, hsp$h_from, hsp$h_to,
+                             width = width, program = hsp$program, q_frame=hsp$q_frame, h_frame=hsp$h_frame)
 }
 
 align_strings <- function(xml_doc, width = 40) {
-  al <- XML::xpathApply(xml_doc, "//Iteration", function(row) {
-    top <- XML::getNodeSet(row, "Iteration_hits//Hit//Hsp//Hsp_qseq") %>% sapply(XML::xmlValue)
-    mid <- XML::getNodeSet(row, "Iteration_hits//Hit//Hsp//Hsp_midline") %>% sapply(XML::xmlValue)
-    bot <- XML::getNodeSet(row, "Iteration_hits//Hit//Hsp//Hsp_hseq") %>% sapply(XML::xmlValue)
-    rbind(top, mid, bot)
-  })
-
-  if (!length(al)) return(character())
-
-  ax <- do.call("cbind", al)
-
-  vapply(seq_len(ncol(ax)), function(i) {
-    wrap_alignment(ax[1, i], ax[2, i], ax[3, i], width = width)
+  index <- localignr_alignment_index(xml_doc)
+  # Read each HSP independently; absent sequences/midlines must never shift
+  # the alignment associated with a subsequent report row.
+  vapply(index$nodes, function(node) {
+    q <- localignr_alignment_text(node, "Hsp_qseq")
+    m <- localignr_alignment_text(node, "Hsp_midline")
+    h <- localignr_alignment_text(node, "Hsp_hseq")
+    if (is.na(q) || is.na(h) || !nzchar(q) || !nzchar(h)) return("")
+    if (is.na(m)) m <- strrep(" ", nchar(q))
+    wrap_alignment(q, m, h, width = width)
   }, character(1))
 }
 
@@ -401,6 +369,7 @@ build_and_save_alignment_html_report <- function(file, xml_doc, df, subject_meta
 
   widget <- DT::datatable(
     display,
+    rownames = TRUE,
     colnames = unname(cols),
     escape = setdiff(c(" ", unname(cols)), "Hit ID"),
     selection = "none",

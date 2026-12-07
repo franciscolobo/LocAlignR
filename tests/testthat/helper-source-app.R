@@ -61,11 +61,22 @@ library(dplyr)
 dir.create(.test_session_config_dir, recursive = TRUE)
 
 for (.f in c(
+  "33_operation_progress.R",
   "00_utils.R",
   "01_metadata.R",
   "02_user_db_registry.R",
+  "23_alignment_model.R",
   "03_alignment_rendering.R",
+  "24_alignment_pairwise.R",
+  "25_alignment_overview.R",
+  "26_alignment_workspace.R",
+  "27_alignment_architecture.R",
+  "28_alignment_navigation.R",
   "04_alignment_results.R",
+  "29_alignment_xml_reader.R",
+  "30_alignment_graphic_export.R",
+  "31_alignment_data_export.R",
+  "32_alignment_html_report.R",
   "05_blast_run.R",
   "06_diamond_run.R",
   "07_makeseqdb.R",
@@ -82,6 +93,8 @@ for (.f in c(
   "15_taxonomy_search.R",
   "16_taxonomy_annotation.R",
   "17_taxonomy_summary.R",
+  "18_curated_taxonomy.R",
+  "22_taxonomy_treemap.R",
   "90_diagnostics.R",
   "91_databases.R"
 )) {

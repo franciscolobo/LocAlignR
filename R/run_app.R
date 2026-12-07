@@ -81,7 +81,7 @@ run_app <- function(launch.browser = TRUE, ...) {
   }
 
   log_line("sessionInfo() begin")
-  si <- capture.output(utils::sessionInfo())
+  si <- utils::capture.output(utils::sessionInfo())
   cat(paste0(si, collapse = "\n"), "\n", file = log_file, append = TRUE)
   log_line("sessionInfo() end")
 

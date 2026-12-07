@@ -127,33 +127,11 @@ panel_run_aligner <- function() {
         fluidRow(
           column(
             width = 6,
-            downloadButton("download_report", "HTML report")
-          ),
-          column(
-            width = 6,
-            downloadButton("download_xml", "XML")
-          )
-        ),
-
-        br(),
-
-        fluidRow(
-          column(
-            width = 6,
             downloadButton("download_strategy", "Search strategy")
           ),
           column(
             width = 6,
             downloadButton("download_job_report", "Job report")
-          )
-        ),
-
-        br(),
-
-        fluidRow(
-          column(
-            width = 6,
-            downloadButton("download_xlsx", "Excel spreadsheet")
           )
         ),
 

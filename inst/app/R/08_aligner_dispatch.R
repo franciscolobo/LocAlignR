@@ -18,7 +18,8 @@ run_aligner_as_xml <- function(
   db,
   evalue,
   remote = FALSE,
-  params = list()
+  params = list(),
+  progress = NULL
 ) {
 #  cat("[debug] A. run_aligner_as_xml entered. aligner=", aligner, "\n")
   aligner <- toupper(aligner %||% "BLAST")
@@ -39,7 +40,8 @@ run_aligner_as_xml <- function(
       query  = query_fasta,
       db     = db,
       eval   = evalue,
-      params = params
+      params = params,
+      progress = progress
     )
 #    cat("[debug] E. run_diamond_as_xml RETURNED\n")
     result
@@ -50,7 +52,8 @@ run_aligner_as_xml <- function(
       db     = db,
       eval   = evalue,
       remote = remote,
-      params = params
+      params = params,
+      progress = progress
     )
   }
 }

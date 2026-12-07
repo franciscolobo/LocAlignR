@@ -2,7 +2,8 @@ cff-version: 1.2.0
 message: "If you use LocAlignR in your research, please cite this software."
 title: "LocAlignR: a local Shiny application for sequence alignment using BLAST and DIAMOND"
 type: software
-version: "0.3.0"
+version: "0.4.0"
+date-released: 2026-12-07
 license: MIT
 authors:
   - family-names: "Pereira Lobo"
@@ -12,14 +13,12 @@ repository-code: "https://github.com/franciscolobo/LocAlignR"
 url: "https://github.com/franciscolobo/LocAlignR"
 abstract: >
   LocAlignR provides a graphical interface for biological sequence alignment,
-  taxonomy-aware local database management, taxonomic composition analysis,
-  interactive visualization and reproducible search
+  local database management, interactive visualization and reproducible search
   configurations using BLAST and DIAMOND.
 keywords:
   - sequence alignment
   - BLAST
   - DIAMOND
   - Shiny
-  - taxonomy
   - bioinformatics
   - reproducible research

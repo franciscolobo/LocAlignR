@@ -1,0 +1,5 @@
+# Phase 6B.1 — masking-aware validation
+
+Fix Excel import header handling and compare all four endpoints directly with source XML. For protein alignments only, recognize X opposite an unambiguous amino acid or stop with a matching midline character as a midline-supported masked identity. Preserve raw characters and XML statistics; do not infer original sequence or assert every X is masked. All colored pairwise schemes use neutral coloring for these columns, including the shared enhanced report renderer. Plain text and FASTA are unchanged.
+
+The validation runner writes per-HSP direct, midline-supported and adjusted identity counts in identity_counts.tsv (duplicate_identity_counts.tsv for the batch test). The adjusted count is not independent of BLAST's midline; source FASTA retranslation is outside this correction. Regression fragments reproduce the 11/11/12/11 masked columns observed in HSPs 102/122/159/209. Run scripts/validation/test_masking.R and rerun the full suite with a new output directory. R execution and GUI testing are required locally.

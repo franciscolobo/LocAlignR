@@ -33,74 +33,36 @@ wrap_alignment <- function(q, m, h, width = 40) {
 
 # Displays alignment plus coordinates
 wrap_alignment_with_coords <- function(qseq, mid, hseq,
-                                       q_from, q_to,
-                                       h_from, h_to,
-                                       width = 40) {
-  qseq <- paste(as.character(qseq), collapse = "")
-  mid  <- paste(as.character(mid), collapse = "")
-  hseq <- paste(as.character(hseq), collapse = "")
-  
-  if (!nzchar(mid)) {
-    mid <- paste(rep(" ", nchar(qseq)), collapse = "")
+                                       q_from, q_to, h_from, h_to,
+                                       width = 40, program = NA_character_, q_frame=NA_real_, h_frame=NA_real_) {
+  if (length(width) != 1L || !is.finite(width) || width < 1 || width != floor(width))
+    stop("Alignment width must be a positive integer.")
+  if (length(qseq) != 1L || length(hseq) != 1L || is.na(qseq) || is.na(hseq) ||
+      !nzchar(qseq) || !nzchar(hseq)) return("Alignment sequence is missing.")
+  endpoints <- suppressWarnings(as.numeric(c(q_from, q_to, h_from, h_to)))
+  if (length(endpoints) != 4L || any(!is.finite(endpoints))) return("Alignment coordinates are missing.")
+  if (nchar(qseq) != nchar(hseq)) return("Alignment sequences have different lengths.")
+  model <- localignr_alignment_columns(qseq, mid, hseq, endpoints[1L], endpoints[2L],
+                                       endpoints[3L], endpoints[4L], program, q_frame, h_frame)
+  cols <- model$columns
+  coord <- function(x, first = TRUE) {
+    x <- x[!is.na(x)]
+    if (!length(x)) return("-")
+    format(if (first) x[1L] else tail(x, 1L), scientific = FALSE, trim = TRUE)
   }
-  
-  q_from <- as.integer(q_from)
-  q_to   <- as.integer(q_to)
-  h_from <- as.integer(h_from)
-  h_to   <- as.integer(h_to)
-  width  <- as.integer(width)
-  
-  if (!nzchar(qseq) || !nzchar(hseq)) {
-    return("Alignment sequence is missing.")
-  }
-  
-  if (!is.finite(q_from) || !is.finite(q_to) ||
-      !is.finite(h_from) || !is.finite(h_to)) {
-    return("Alignment coordinates are missing.")
-  }
-  
-  n <- nchar(qseq)
-  starts <- seq(1, n, by = width)
-  
-  q_forward <- q_to >= q_from
-  h_forward <- h_to >= h_from
-  
-  q_pos <- q_from
-  h_pos <- h_from
-  
-  chunks <- lapply(starts, function(start) {
-    end <- min(start + width - 1, n)
-    
-    q_chunk <- substr(qseq, start, end)
-    m_chunk <- substr(mid, start, end)
-    h_chunk <- substr(hseq, start, end)
-    
-    q_letters <- nchar(gsub("-", "", q_chunk))
-    h_letters <- nchar(gsub("-", "", h_chunk))
-    
-    q_start <- q_pos
-    h_start <- h_pos
-    
-    if (q_letters > 0) {
-      q_end <- if (q_forward) q_pos + q_letters - 1L else q_pos - q_letters + 1L
-      q_pos <<- if (q_forward) q_end + 1L else q_end - 1L
-    } else {
-      q_end <- q_start
-    }
-    
-    if (h_letters > 0) {
-      h_end <- if (h_forward) h_pos + h_letters - 1L else h_pos - h_letters + 1L
-      h_pos <<- if (h_forward) h_end + 1L else h_end - 1L
-    } else {
-      h_end <- h_start
-    }
-    
-    paste0(
-      sprintf("Query %6d  %s  %6d", q_start, q_chunk, q_end), "\n",
-      sprintf("              %s", m_chunk), "\n",
-      sprintf("Sbjct %6d  %s  %6d", h_start, h_chunk, h_end)
-    )
+  # Keep the midline and both sequence rows aligned for long genomic coordinates.
+  coord_width <- max(6L, nchar(format(endpoints, scientific = FALSE, trim = TRUE)))
+  fmt_query <- paste0("Query %", coord_width, "s  %s  %", coord_width, "s")
+  fmt_subject <- paste0("Sbjct %", coord_width, "s  %s  %", coord_width, "s")
+  chunks <- lapply(seq(1L, nrow(cols), by = width), function(start) {
+    end <- min(start + width - 1L, nrow(cols))
+    x <- cols[start:end, , drop = FALSE]
+    paste0(sprintf(fmt_query, coord(x$query_start), paste0(x$query, collapse = ""), coord(x$query_end, FALSE)), "\n",
+           paste0(strrep(" ", coord_width + 8L), paste0(x$midline, collapse = "")), "\n",
+           sprintf(fmt_subject, coord(x$subject_start), paste0(x$subject, collapse = ""), coord(x$subject_end, FALSE)))
   })
-  
-  paste(unlist(chunks), collapse = "\n\n")
+  notes <- character()
+  if (!model$query_axis$valid) notes <- c(notes, paste("Query coordinates unavailable:", model$query_axis$reason))
+  if (!model$subject_axis$valid) notes <- c(notes, paste("Subject coordinates unavailable:", model$subject_axis$reason))
+  paste(c(notes, unlist(chunks)), collapse = "\n\n")
 }

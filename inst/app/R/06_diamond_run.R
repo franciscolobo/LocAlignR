@@ -1,4 +1,4 @@
-run_diamond_as_xml <- function(mode, query, db, eval, params = list()) {
+run_diamond_as_xml <- function(mode, query, db, eval, params = list(), progress = NULL) {
 #  cat("[debug] F. run_diamond_as_xml entered. mode=", mode, " db=", db, "\n")
 
   mode <- match.arg(mode, c("blastp", "blastx"))
@@ -79,6 +79,7 @@ run_diamond_as_xml <- function(mode, query, db, eval, params = list()) {
     command       = diamond_path,
     args          = args,
     timeout_sec   = timeout,
+    progress      = progress,
     progress_text = sprintf("Running DIAMOND %s...", mode)
   )
 #  cat("[debug] R. run_process_with_progress RETURNED. status=", res$status, " timed_out=", res$timed_out, "\n")
@@ -101,6 +102,9 @@ run_diamond_as_xml <- function(mode, query, db, eval, params = list()) {
     shiny::need(file.exists(out_xml) && file.size(out_xml) > 0, "DIAMOND produced no XML output.")
   )
 
-  XML::xmlParse(out_xml, useInternalNodes = TRUE)
+  doc <- localignr_read_alignment_xml(out_xml, progress=progress)
+  # Keep failed output for diagnostics, but release successfully parsed files.
+  unlink(out_xml)
+  doc
 }
 

@@ -33,6 +33,7 @@ for (f in names(markers)) {
   }
 }
 message("PASS: LocAlignR ", actual, " and installed taxonomy UI at ", root)
+source(system.file("scripts/check_graphics_install.R", package="LocAlignR", mustWork=TRUE))
 if (length(args) == 2L) quit(save = "no", status = 0L)
 for (tool in c('blastn','blastp','blastx','tblastn','tblastx','makeblastdb','blastdbcmd','diamond')) {
   p <- Sys.which(tool)

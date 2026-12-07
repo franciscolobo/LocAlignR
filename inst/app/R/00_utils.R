@@ -13,13 +13,9 @@ build_shinyfiles_volumes <- function() {
 }
 
 
-#' Run an external command asynchronously with a live, time-based progress bar.
-#'
-#' Neither BLAST+ nor DIAMOND report machine-readable completion percentage in
-#' XML output mode, so this drives an *estimated* progress bar from elapsed
-#' time (asymptotic curve, capped below 100% until the process actually
-#' exits). This is deliberately conservative: it under-promises early and
-#' catches up once the job finishes, rather than lying about exact progress.
+#' Run an external command with indeterminate progress and elapsed time.
+#' The child process runs independently, but this R call polls synchronously.
+#' BLAST/DIAMOND XML mode does not expose a reliable completion percentage.
 #'
 #' Stdout/stderr are captured to files rather than pipes to avoid a pipe-
 #' buffer deadlock on large XML output (a real risk once alignment stdout
@@ -31,8 +27,8 @@ build_shinyfiles_volumes <- function() {
 #' @param timeout_sec Hard timeout; process is killed if exceeded.
 #' @param progress_text Label shown above the progress bar.
 #' @param poll_interval Seconds between polls/UI updates.
-#' @param tau Time constant controlling how fast the bar approaches its
-#'   asymptote. Defaults to timeout_sec / 4 (reaches ~95% around 3*tau).
+#' @param tau Deprecated, retained for compatibility; no effect.
+#' @param progress Optional stage/count/detail callback.
 #' @param stdout_file Optional path to capture stdout into (defaults to a
 #'   tempfile). Use this when the aligner itself doesn't write output via
 #'   its own `-out`/`--out` flag.
@@ -48,12 +44,23 @@ run_process_with_progress <- function(
     poll_interval = 0.4,
     tau = NULL,
     stdout_file = NULL,
-    env = NULL
+    env = NULL,
+    progress = NULL
 ) {
-  tau <- tau %||% max(5, timeout_sec / 4)
 
+  owns_stdout <- is.null(stdout_file)
   stdout_file <- stdout_file %||% tempfile(pattern = "stdout_", fileext = ".log")
   stderr_file <- tempfile(pattern = "stderr_", fileext = ".log")
+
+  proc <- NULL
+  on.exit({
+    if (!is.null(proc) && proc$is_alive()) {
+      proc$kill()
+      proc$wait(timeout = 1000L)
+    }
+    unlink(stderr_file)
+    if (owns_stdout) unlink(stdout_file)
+  }, add = TRUE)
 
   proc <- processx::process$new(
     command = command,
@@ -64,12 +71,12 @@ run_process_with_progress <- function(
     cleanup = TRUE
   )
 
-  on.exit({
-    if (proc$is_alive()) proc$kill()
-  }, add = TRUE)
-
-  shinybusy::show_modal_progress_line(value = 0, text = progress_text)
-  on.exit(shinybusy::remove_modal_progress(), add = TRUE)
+  if (is.null(progress)) {
+    operation <- localignr_operation_progress(progress_text)
+    on.exit(operation$close(), add = TRUE)
+    progress <- operation$update
+  }
+  localignr_progress_emit(progress, progress_text)
 
   start_time <- Sys.time()
   timed_out <- FALSE
@@ -85,20 +92,13 @@ run_process_with_progress <- function(
       break
     }
 
-    pct <- 95 * (1 - exp(-elapsed / tau))
-
-    shinybusy::update_modal_progress(
-      value = pct / 100,
-      text = sprintf(
-        "%s (~%d%%, %ds elapsed)",
-        progress_text, round(pct), round(elapsed)
-      )
-    )
+    localignr_progress_emit(progress, progress_text,
+      detail=sprintf('%d seconds elapsed', round(elapsed)))
 
     Sys.sleep(poll_interval)
   }
 
-  shinybusy::update_modal_progress(value = 1, text = "Finalizing...")
+  localignr_progress_emit(progress, "Collecting process output")
 
   status <- if (timed_out) NA_integer_ else proc$get_exit_status()
 

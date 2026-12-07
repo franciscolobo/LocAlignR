@@ -262,7 +262,8 @@ check_ref_fixed "$SERVER" 'render_aligner_parameter_inputs(' 'server uses render
 check_ref_fixed "$SERVER" 'build_search_strategy(' 'server uses build_search_strategy'
 check_ref_fixed "$SERVER" 'read_search_strategy(' 'server uses read_search_strategy'
 check_ref_fixed "$SERVER" 'load_user_preferences(' 'server uses load_user_preferences'
-check_ref_fixed "$SERVER" 'save_user_preferences(' 'server uses save_user_preferences'
+check_ref_fixed "$SERVER" 'localignr_update_preferences(' 'server uses merged preference updates'
+check_ref_fixed "$USERPREFS" 'save_user_preferences(prefs,path)' 'merged preference updates persist preferences'
 check_ref_fixed "$SERVER" 'build_current_preferences(' 'server uses build_current_preferences'
 check_ref_fixed "$SERVER" 'build_job_report(' 'server uses build_job_report'
 

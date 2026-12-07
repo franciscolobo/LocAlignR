@@ -62,7 +62,6 @@ cp "$MACOS_DIR/payload/install.sh" "$APP/Contents/Resources/payload/install.sh"
 chmod +x "$APP/Contents/Resources/payload/install.sh"
 
 # Zip
-# Zip
 mkdir -p "$DIST"
 cd "$DIST"
 
@@ -78,5 +77,5 @@ cd "$ROOT"
 
 echo "Built:"
 echo "  $APP"
-echo "  $DIST/LocAlignR-Installer-${APP_VERSION}-macOS-arm64.zip"
-echo "  $DIST/LocAlignR-Installer-${APP_VERSION}-macOS-x86_64.zip"
+echo "  $DIST/LocAlignR-${APP_VERSION}-macOS-arm64.zip"
+echo "  $DIST/LocAlignR-${APP_VERSION}-macOS-x86_64.zip"

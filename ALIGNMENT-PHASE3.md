@@ -1,0 +1,7 @@
+# Phase 3: selected-hit alignment architecture
+
+Adds an inspector tab with connecting ribbons and an HSP endpoint dot plot. Both views use all HSPs of the selected XML query/hit ordinal, regardless of table filters. Clicking or keyboard-activating an HSP opens the existing pairwise viewer. Settings stores the default architecture mode, color scheme, and optional default inspector tab. No new dependencies.
+
+Tracks share a native coordinate scale for known equal units; mixed nt/aa or unknown units use independent scales. Dot plots use independent axes, increasing right/up. Coordinates are inclusive XML endpoints; ribbons use inclusive span boundaries, and dot plot lines are endpoint summaries, not residue-level dot matrices. Frames are displayed in tooltips; no inferred frameshift paths. Invalid endpoints or missing lengths are omitted. Overlapping elements can obscure one another; the selected HSP is drawn last, and keyboard focus can reach other elements. Colors repeat after six HSPs in categorical mode. No zooming or new exports in this phase.
+
+Validation: run `testthat::test_local(".", reporter="check")` in a fresh R session. Load real BLASTP, BLASTN reverse, BLASTX/TBLASTN and multi-HSP results; inspect both views and confirm clicking opens the intended HSP. Check Settings persistence, no-selection behavior, existing pairwise/overview/taxonomy views, and new XML resets. R runtime was unavailable during packaging.

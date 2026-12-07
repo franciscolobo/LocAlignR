@@ -7,7 +7,8 @@ run_makeseqdb_and_register <- function(
     allowed_db_fun,
     session,
     append_log,
-    taxonomy = NULL
+    taxonomy = NULL,
+    progress = NULL
 ) {
   shiny::validate(
     shiny::need(
@@ -66,10 +67,11 @@ run_makeseqdb_and_register <- function(
       unlink(stage, recursive = TRUE)
       if (published && !registered) unlink(final_dir, recursive = TRUE)
     }, add = TRUE)
+    if (is.function(progress)) progress("Preparing taxonomy resources and sequence mapping")
     taxonomy_build <- localignr_taxonomy_prepare_build(
       fasta = fasta_path, backend = backend, directory = stage,
       method = taxonomy$method %||% "uniprot", taxid = taxonomy$taxid,
-      mapping_path = taxonomy$mapping_path, taxonomy_dir = taxonomy$taxonomy_dir
+      mapping_path = taxonomy$mapping_path, taxonomy_dir = taxonomy$taxonomy_dir, progress=progress
     )
     append_log("[taxonomy] Validated %d sequence-to-TaxID assignments against %s",
                nrow(taxonomy_build$mapping), taxonomy_build$taxonomy_snapshot)
@@ -96,6 +98,7 @@ run_makeseqdb_and_register <- function(
 
     append_log("[diamond makedb] cmd: %s %s", diamond_path, paste(shQuote(args), collapse = " "))
     
+    if (is.function(progress)) progress("Indexing sequences with DIAMOND")
     res <- processx::run(
       diamond_path,
       args,
@@ -149,6 +152,7 @@ run_makeseqdb_and_register <- function(
     
     append_log("[makeblastdb] cmd: %s %s", makeblastdb_path, paste(shQuote(args), collapse = " "))
     
+    if (is.function(progress)) progress("Indexing sequences with makeblastdb")
     res <- processx::run(
       makeblastdb_path,
       args,
@@ -171,6 +175,7 @@ run_makeseqdb_and_register <- function(
       # Check that BLAST really indexed the expected number of taxonomic assignments.
       blastdbcmd <- LocAlignR::localignr_find_tool("blastdbcmd", env_var = "LOCALIGN_BLASTDBCMD")
       if (!nzchar(blastdbcmd)) stop("blastdbcmd is required to validate taxonomy-aware BLAST builds.")
+      if (is.function(progress)) progress("Verifying indexed taxonomy assignments")
       check <- processx::run(blastdbcmd, c("-db", db_path, "-entry", "all", "-outfmt", "%T"),
                              error_on_status = FALSE, timeout = 1800, echo = FALSE)
       ids <- trimws(strsplit(check$stdout, "\n", fixed = TRUE)[[1]])
@@ -206,6 +211,7 @@ run_makeseqdb_and_register <- function(
   
   taxonomy_map_path <- ""
   if (taxonomy_enabled) {
+    if (is.function(progress)) progress("Building taxonomy composition index")
     localignr_composition_build(taxonomy_build$map_path, taxonomy_build$taxonomy_dir,
                                nrow(taxonomy_build$mapping))
     if (file.exists(final_dir) || !file.rename(stage, final_dir)) {
@@ -218,6 +224,7 @@ run_makeseqdb_and_register <- function(
     if (has_metadata) metadata_path <- file.path(final_dir, basename(metadata_path))
   }
 
+  if (is.function(progress)) progress("Registering database")
   new_row <- normalize_registry_df(
     data.frame(
       name = db_name,
